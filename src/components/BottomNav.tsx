@@ -1,5 +1,5 @@
 'use client';
-import { Clapperboard, Home, MessageCircle, Plus, Shield, UserRound, Users } from 'lucide-react';
+import { Home, MessageCircle, Plus, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -27,11 +27,9 @@ export function BottomNav({ me }: { me: PublicUser }) {
   const items = [
     { href: '/', label: 'Beranda', Icon: Home, active: path === '/' || path.startsWith('/post/'), bordered: false },
     { href: '/siswa', label: 'Teman', Icon: Users, active: path.startsWith('/siswa') || path.startsWith('/u/'), bordered: false },
-    { href: '/film', label: 'Film', Icon: Clapperboard, active: path.startsWith('/film'), bordered: false },
     ...(me.role !== 'guest' ? [{ href: '/compose', label: 'Posting', Icon: Plus, active: path === '/compose', bordered: true }] : []),
     ...(me.role !== 'guest' ? [{ href: '/chat', label: 'Pesan', Icon: MessageCircle, active: path.startsWith('/chat') || path.startsWith('/saluran'), bordered: false }] : []),
     { href: '/profile', label: 'Profil', Icon: UserRound, active: path === '/profile', bordered: false },
-    ...(me.role === 'admin' ? [{ href: '/admin', label: 'Admin', Icon: Shield, active: path === '/admin', bordered: false }] : []),
   ];
   const index = items.findIndex((i) => i.active);
 

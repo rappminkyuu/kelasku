@@ -1,4 +1,4 @@
-import { CalendarCheck, ChevronRight, Images } from 'lucide-react';
+import { CalendarCheck, Clapperboard, Images, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -10,17 +10,22 @@ import { listRings } from '@/lib/stories';
 export default async function Home() {
   const me = await requireMe();
   const [posts, following, rings] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id)]);
+  const shortcuts = [
+    ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster & Tugas', Icon: CalendarCheck }] : []),
+    { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
+    { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
+    ...(me.role === 'admin' ? [{ href: '/admin', label: 'Panel Admin', Icon: Shield }] : []),
+  ];
   return (
     <>
       <StoryBar me={me} rings={rings} />
-      {me.role !== 'guest' && (
-        <Link href="/tugas" className="flex items-center gap-3 border-b border-white/10 px-4 py-3 font-bold hover:bg-white/5">
-          <CalendarCheck size={20} /> <span className="flex-1">Roster, Piket &amp; Tugas</span> <ChevronRight size={18} className="text-white/40" />
-        </Link>
-      )}
-      <Link href="/galeri" className="flex items-center gap-3 border-b border-white/10 px-4 py-3 font-bold hover:bg-white/5">
-        <Images size={20} /> <span className="flex-1">Galeri Kelas</span> <ChevronRight size={18} className="text-white/40" />
-      </Link>
+      <nav aria-label="Pintasan" className="grid grid-cols-2 gap-2 border-b border-white/10 p-3">
+        {shortcuts.map(({ href, label, Icon }) => (
+          <Link key={href} href={href} className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-3 text-[14px] font-bold transition hover:bg-white/10 active:scale-[0.97]">
+            <Icon size={19} className="shrink-0 text-white/70" /> <span className="min-w-0 truncate">{label}</span>
+          </Link>
+        ))}
+      </nav>
       <Feed me={me} posts={posts} followingIds={following} />
     </>
   );
