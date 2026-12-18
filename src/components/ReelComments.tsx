@@ -10,7 +10,7 @@ import { RichText } from './RichText';
 import { StickerImage, StickerPick } from './Stickers';
 import { UserName } from './UserName';
 
-function Row({ c, onReply }: { c: CommentView; onReply: (comment: CommentView) => void }) {
+function Row({ c, onReply, isReply = false }: { c: CommentView; onReply: (comment: CommentView) => void; isReply?: boolean }) {
   const [liked, setLiked] = useState(c.liked);
   const [n, setN] = useState(c.likeCount);
 
@@ -30,13 +30,14 @@ function Row({ c, onReply }: { c: CommentView; onReply: (comment: CommentView) =
   }
 
   return (
-    <div className="flex gap-3 px-4 py-2.5">
-      <Avatar user={c.author} size={34} />
+    <div className={`flex gap-3 py-2.5 ${isReply ? 'pl-3 pr-4' : 'px-4'}`}>
+      <Avatar user={c.author} size={isReply ? 28 : 34} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 text-[13px]">
           <UserName user={c.author} className="font-bold" badge={14} />
           <span className="text-white/45" suppressHydrationWarning>{timeAgo(c.createdAt)}</span>
         </p>
+        {isReply && <p className="mb-0.5 text-[11px] text-white/40">Membalas <b className="font-semibold text-sky-300">{c.replyToName}</b></p>}
         <div className="whitespace-pre-wrap break-words text-[14px] leading-snug">
           {c.sticker ? <StickerImage file={c.sticker} /> : <RichText text={c.text} />}
         </div>
@@ -65,6 +66,32 @@ export function ReelComments({ post, me, onClose, onAdded }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const box = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  // Susun utas: komentar utama + semua balasannya (balasan dari balasan ikut di utas yang sama).
+  const byId = new Map((list ?? []).map((c) => [c.id, c]));
+  const isRoot = (c: CommentView) => !c.parentId || !byId.has(c.parentId);
+  const rootOf = (c: CommentView): string => {
+    let cur = c;
+    const seen = new Set<string>();
+    while (!isRoot(cur) && cur.parentId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = byId.get(cur.parentId) ?? cur;
+    }
+    return cur.id;
+  };
+  const roots = (list ?? []).filter(isRoot);
+  const threads = new Map<string, CommentView[]>();
+  for (const c of list ?? []) {
+    if (isRoot(c)) continue;
+    const id = rootOf(c);
+    threads.set(id, [...(threads.get(id) ?? []), c]);
+  }
+
+  const startReply = useCallback((c: CommentView) => {
+    setReplyTo(c);
+    requestAnimationFrame(() => field.current?.focus());
+  }, []);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/reels/${post.id}/comments`, { cache: 'no-store' }).catch(() => null);
@@ -118,7 +145,19 @@ export function ReelComments({ post, me, onClose, onAdded }: {
         <div ref={box} className="flex-1 overflow-y-auto overscroll-contain py-1">
           {list === null && <p className="py-10 text-center text-sm text-white/50">Memuat…</p>}
           {list?.length === 0 && <p className="px-6 py-10 text-center text-sm text-white/50">Belum ada komentar. Jadilah yang pertama.</p>}
-          {list?.map((c) => <Row key={c.id} c={c} onReply={setReplyTo} />)}
+          {roots.map((root) => {
+            const replies = threads.get(root.id) ?? [];
+            return (
+              <section key={root.id} className="border-b border-white/[0.06]">
+                <Row c={root} onReply={startReply} />
+                {replies.length > 0 && (
+                  <div className="ml-[34px] border-l-2 border-white/15 pb-1 pl-2">
+                    {replies.map((r) => <Row key={r.id} c={r} onReply={startReply} isReply />)}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
 
         {replyTo && (
@@ -130,10 +169,11 @@ export function ReelComments({ post, me, onClose, onAdded }: {
         <form onSubmit={send} className="flex items-center gap-2.5 border-t border-white/10 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
           <Avatar user={me} size={34} />
           <input
+            ref={field}
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={280}
-            placeholder={me.role === 'guest' ? 'Komentar sebagai Someone…' : 'Tambahkan komentar…'}
+            placeholder={replyTo ? `Balas ${replyTo.author.name}…` : me.role === 'guest' ? 'Komentar sebagai Someone…' : 'Tambahkan komentar…'}
             aria-label="Komentar"
             className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-[15px] outline-none placeholder:text-white/40"
           />

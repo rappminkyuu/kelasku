@@ -15,7 +15,7 @@ export function StickerPick({ onSend, disabled }: { onSend: (file: string) => vo
         <Sticker size={21} />
       </button>
       {open && createPortal(
-        <div className="fixed inset-x-0 bottom-0 z-[65] mx-auto max-w-xl">
+        <div className="fixed inset-x-0 bottom-0 z-[90] mx-auto max-w-xl">
           <StickerPanel onSend={(file) => { setOpen(false); onSend(file); }} onClose={() => setOpen(false)} />
         </div>,
         document.body,
