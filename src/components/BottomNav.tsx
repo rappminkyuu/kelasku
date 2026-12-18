@@ -28,13 +28,28 @@ export function BottomNav({ me }: { me: PublicUser }) {
     { href: '/', label: 'Beranda', Icon: Home, active: path === '/' || path.startsWith('/post/'), bordered: false },
     { href: '/reels', label: 'Reels', Icon: Clapperboard, active: path.startsWith('/reels'), bordered: false },
     { href: '/siswa', label: 'Teman', Icon: Users, active: path.startsWith('/siswa') || path.startsWith('/u/'), bordered: false },
-    ...(me.role !== 'guest' ? [{ href: '/compose', label: 'Posting', Icon: Plus, active: path === '/compose', bordered: true }] : []),
     ...(me.role !== 'guest' ? [{ href: '/chat', label: 'Pesan', Icon: MessageCircle, active: path.startsWith('/chat') || path.startsWith('/saluran'), bordered: false }] : []),
     { href: '/profile', label: 'Profil', Icon: UserRound, active: path === '/profile', bordered: false },
   ];
   const index = items.findIndex((i) => i.active);
 
+  // Tombol posting mengambang ala Twitter, hanya di halaman utama, teman, dan profil.
+  const showFab = me.role !== 'guest' && (path === '/' || path.startsWith('/siswa') || path === '/profile');
+
   return (
+    <>
+    {showFab && (
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),14px)+84px)] z-40 mx-auto max-w-xl">
+        <Link
+          href="/compose"
+          aria-label="Buat postingan"
+          title="Buat postingan"
+          className="pointer-events-auto absolute bottom-0 right-4 grid h-14 w-14 place-items-center rounded-full bg-white text-black shadow-[0_6px_24px_rgba(0,0,0,0.55)] transition active:scale-90"
+        >
+          <Plus size={28} strokeWidth={2.6} />
+        </Link>
+      </div>
+    )}
     <nav
       aria-label="Navigasi utama"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(env(safe-area-inset-bottom),14px)]"
@@ -73,5 +88,6 @@ export function BottomNav({ me }: { me: PublicUser }) {
         </div>
       </div>
     </nav>
+    </>
   );
 }
