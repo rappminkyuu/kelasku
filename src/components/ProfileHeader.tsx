@@ -2,6 +2,7 @@ import { handleOf } from '@/lib/format';
 import type { ProfileStats } from '@/lib/social';
 import type { PublicUser } from '@/lib/types';
 import { AvatarZoom } from './AvatarZoom';
+import { ProfileMenu } from './ProfileMenu';
 import { ProfileSocial } from './ProfileSocial';
 import { UserName } from './UserName';
 import { mediaUrl } from '@/lib/media';
@@ -10,7 +11,8 @@ export function ProfileHeader({
   user, stats, own = false, canInteract = true,
 }: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean }) {
   return (
-    <div className="border-b border-white/10">
+    <div className="relative border-b border-white/10">
+      {own && <ProfileMenu user={user} />}
       <div className="aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent">
         {user.cover && (
           // eslint-disable-next-line @next/next/no-img-element

@@ -8,7 +8,7 @@ import { listFavoriteFilms } from '@/lib/films';
 import { listPosts, listReposts } from '@/lib/queries';
 import { profileStats } from '@/lib/social';
 
-export default async function ProfilePage({ searchParams }: { searchParams: { tab?: string } }) {
+export default async function ProfilePage() {
   const me = await requireMe();
 
   if (me.role === 'guest') {
@@ -31,13 +31,11 @@ export default async function ProfilePage({ searchParams }: { searchParams: { ta
       <Header title="Profil" />
       <ProfileHeader user={me} stats={stats} own />
       <ProfileTabs
-        key={searchParams.tab ?? 'posts'}
         user={me}
         posts={posts}
         reposts={reposts}
         films={films}
         own
-        initialTab={searchParams.tab === 'settings' ? 'settings' : 'posts'}
       />
     </>
   );

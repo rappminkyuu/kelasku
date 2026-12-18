@@ -46,7 +46,7 @@ export function ProfileSocial({
   const copyBtn = (
     <button onClick={copy} className="btn btn-ghost !px-4" aria-label="Salin link profil" title="Salin link profil">
       {copied ? <Check size={16} className="pop" /> : <Link2 size={16} />}
-      <span className={own ? '' : 'sr-only'}>{copied ? 'Tersalin' : 'Salin link'}</span>
+      <span className="sr-only">{copied ? 'Tersalin' : 'Salin link'}</span>
     </button>
   );
 
@@ -69,13 +69,9 @@ export function ProfileSocial({
         </div>
       </div>
 
+      {!own && (
       <div className="mt-4 flex items-center justify-center gap-2">
-        {own ? (
-          <>
-            <Link href="/profile?tab=settings" className="btn btn-primary !px-6">Edit profil</Link>
-            {copyBtn}
-          </>
-        ) : canInteract ? (
+        {canInteract ? (
           <>
             <FollowButton
               userId={userId}
@@ -92,6 +88,7 @@ export function ProfileSocial({
           copyBtn
         )}
       </div>
+      )}
     </>
   );
 }
