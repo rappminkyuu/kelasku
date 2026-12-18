@@ -76,7 +76,14 @@ export interface ReactionView { emoji: string; count: number; mine: boolean }
 export interface MessageView {
   id: string;
   /** Story yang dibalas; media null = story sudah berakhir atau dihapus. */
-  story?: { media: { type: 'image' | 'video'; file: string } | null } | null;
+  story?: {
+    id: string;
+    /** 'reply' = membalas story, 'mention' = menyebutmu di story. */
+    kind: 'reply' | 'mention';
+    /** Pemilik story (null kalau story sudah berakhir). */
+    ownerId: string | null;
+    media: { type: 'image' | 'video'; file: string } | null;
+  } | null;
   /** Pesan yang dibalas (kutipan), kalau ada. */
   replyTo: ReplyRef | null;
   text: string;
@@ -140,7 +147,14 @@ const replyOf = (r: Row, joinedAt: number): ReplyRef | null => {
 const viewMessage = (meId: string, r: Row, joinedAt = 0): MessageView => ({
   id: r.id,
   replyTo: replyOf(r, joinedAt),
-  story: r.storyId ? { media: r.storyFile ? { type: r.storyType, file: r.storyFile } : null } : null,
+  story: r.storyId
+    ? {
+        id: r.storyId,
+        kind: r.storyKind === 'mention' ? 'mention' : 'reply',
+        ownerId: r.storyFile ? r.storyOwner ?? null : null,
+        media: r.storyFile ? { type: r.storyType, file: r.storyFile } : null,
+      }
+    : null,
   text: r.text,
   media: rowMedia(r),
   sticker: r.sticker ?? null,
@@ -238,7 +252,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
     sql<Row[]>`
       select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to,
         rm.text as rm_text, rm.sticker as rm_sticker, rm.media_type as rm_media, rm.sender_id as rm_sender, rm.created_at as rm_at, ru.name as rm_name,
-        m.story_id, st.media_type as story_type, st.media_file as story_file,
+        m.story_id, m.story_kind, st.author_id as story_owner, st.media_type as story_type, st.media_file as story_file,
         ${userCols()}
       from messages m
       left join users u on u.id = m.sender_id
@@ -335,7 +349,7 @@ async function pushMessage(tx: Tx, chatId: string, senderId: string, text: strin
   return { id, createdAt: now };
 }
 
-export async function sendMessage(meId: string, chatId: string, rawText: unknown, media: Media | null, sticker: string | null = null, replyToId: string | null = null, storyId: string | null = null): Promise<MessageView | null> {
+export async function sendMessage(meId: string, chatId: string, rawText: unknown, media: Media | null, sticker: string | null = null, replyToId: string | null = null, storyId: string | null = null, storyKind: 'reply' | 'mention' = 'reply'): Promise<MessageView | null> {
   const text = sticker ? '' : cleanText(rawText);
   if (!text && !media && !sticker) return null;
   return sql.begin(async (tx) => {
@@ -351,7 +365,7 @@ export async function sendMessage(meId: string, chatId: string, rawText: unknown
       if (rm) replyTo = { id: rm.id, senderId: rm.senderId, senderName: rm.name ?? GONE.name, text: rm.text, media: rm.mediaType ?? null, sticker: !!rm.sticker };
     }
     const m = await pushMessage(tx, chatId, meId, text, false, sticker ? null : media, sticker, replyTo?.id ?? null);
-    if (storyId) await tx`update messages set story_id = ${storyId} where id = ${m.id}`;
+    if (storyId) await tx`update messages set story_id = ${storyId}, story_kind = ${storyKind} where id = ${m.id}`;
     await tx`update chat_members set read_at = ${m.createdAt}, typing_until = 0 where chat_id = ${chatId} and user_id = ${meId}`;
     const [u] = await tx<Row[]>`select ${userCols()} from users u where u.id = ${meId}`;
     return { id: m.id, replyTo, text, media: sticker ? null : media, sticker, system: false, createdAt: m.createdAt, mine: true, sender: rowUser(u ?? {}) };

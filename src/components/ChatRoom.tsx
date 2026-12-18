@@ -13,6 +13,7 @@ import { GroupInfo } from './GroupInfo';
 import { MediaView } from './MediaView';
 import { MessageMenu } from './MessageMenu';
 import { StickerPanel } from './StickerPanel';
+import { StoryMentionCard } from './StoryMentionCard';
 import { SwipeReply } from './SwipeReply';
 import { VoicePlayer } from './VoicePlayer';
 import { VoiceRecorder } from './VoiceRecorder';
@@ -655,7 +656,8 @@ function BubbleBody({
             mine ? 'rounded-br-md bg-white text-black' : 'rounded-bl-md bg-white/10'
           } ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 !text-white ring-1 ring-red-400/50' : ''}`}
         >
-          {m.story && (
+          {m.story?.kind === 'mention' && <StoryMentionCard story={m.story} mine={mine} />}
+          {m.story && m.story.kind !== 'mention' && (
             <div className={`mb-1.5 mt-0.5 flex items-center gap-2 rounded-xl border-l-4 px-2.5 py-1.5 text-[13px] ${mine ? 'border-black/60 bg-black/10' : 'border-white/60 bg-white/10'}`}>
               <span className="min-w-0 flex-1 leading-tight">
                 <span className="block font-bold">{mine ? 'Kamu membalas story' : 'Membalas storymu'}</span>
@@ -687,7 +689,7 @@ function BubbleBody({
             </div>
           )}
           <div className={voice ? 'text-right' : m.media ? 'px-2.5 pb-1 pt-1.5' : ''}>
-            <AppleEmoji text={m.text} />
+            {m.story?.kind !== 'mention' && <AppleEmoji text={m.text} />}
             <span className={`ml-2 inline-block translate-y-[3px] text-[11px] ${mine && !m.failed ? 'text-black/45' : 'text-white/40'}`} suppressHydrationWarning>
               {clock(m.createdAt)}
             </span>

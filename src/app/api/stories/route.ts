@@ -1,6 +1,6 @@
 import { bad, getMeOrNull, needUser, ok } from '@/lib/api';
 import { checkMedia } from '@/lib/files';
-import { createStory, listRings } from '@/lib/stories';
+import { createStory, listRings, sendMentionDms } from '@/lib/stories';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +10,7 @@ export async function GET() {
   return ok({ rings: await listRings(me.id) });
 }
 
-// Buat story { text?, media: { file, w, h } }
+// Buat story { text?, media: { file, w, h }, mentions?: string[] }
 export async function POST(req: Request) {
   const me = await needUser();
   if (!me) return bad('Tamu tidak bisa membuat story', 403);
@@ -21,6 +21,8 @@ export async function POST(req: Request) {
   } catch (e) {
     return bad((e as Error).message);
   }
-  const r = await createStory(me.id, body?.text, media);
-  return r.id ? ok({ id: r.id }) : bad(r.error ?? 'Gagal membuat story');
+  const r = await createStory(me.id, body?.text, media, body?.mentions);
+  if (!r.id) return bad(r.error ?? 'Gagal membuat story');
+  await sendMentionDms(me, r.id, r.mentioned ?? []);
+  return ok({ id: r.id });
 }

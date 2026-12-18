@@ -1,13 +1,15 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Eye, Heart, SendHorizonal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { AtSign, Check, Eye, Heart, Plus, SendHorizonal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { timeAgo } from '@/lib/format';
+import { handleOf, timeAgo } from '@/lib/format';
 import { mediaUrl } from '@/lib/media';
 import type { StoryItem, StoryViewer as Viewer } from '@/lib/stories';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
+import { RichText } from './RichText';
 import { UserName } from './UserName';
 
 const PHOTO_MS = 5000;
@@ -26,6 +28,8 @@ export function StoryViewer({
   const [progress, setProgress] = useState(0);
   const [held, setHeld] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [mentionSheet, setMentionSheet] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [muted, setMuted] = useState(false);
   const [viewers, setViewers] = useState<Viewer[] | null>(null);
   const [mine, setMine] = useState<Record<string, string | null>>(() => Object.fromEntries(stories.map((s) => [s.id, s.reaction])));
@@ -39,7 +43,8 @@ export function StoryViewer({
   const downAt = useRef(0);
   const s = list[i];
   const isOwner = s?.mine ?? false;
-  const paused = held || sheet || typing;
+  const paused = held || sheet || mentionSheet || typing;
+  const card = !!s?.reshareFrom; // versi 2: story yang ditambahkan dari orang lain tampil sebagai kartu
   pausedRef.current = paused;
 
   const finish = useCallback(() => {
@@ -126,6 +131,41 @@ export function StoryViewer({
     setViewers(res?.ok ? ((await res.json()).viewers as Viewer[]) : []);
   }
 
+  const patch = (id: string, fn: (x: StoryItem) => StoryItem) => setList((l) => l.map((x) => (x.id === id ? fn(x) : x)));
+  const jsonHeaders = { 'Content-Type': 'application/json' };
+
+  async function toggleHidden() {
+    const hidden = !s.mentionsHidden;
+    patch(s.id, (x) => ({ ...x, mentionsHidden: hidden }));
+    const res = await fetch(`/api/stories/${s.id}/mentions`, { method: 'PATCH', headers: jsonHeaders, body: JSON.stringify({ hidden }) }).catch(() => null);
+    if (!res?.ok) patch(s.id, (x) => ({ ...x, mentionsHidden: !hidden }));
+  }
+
+  async function dropMention(userId: string) {
+    const before = s.mentions;
+    const after = before.filter((m) => m.id !== userId);
+    patch(s.id, (x) => ({ ...x, mentions: after }));
+    const res = await fetch(`/api/stories/${s.id}/mentions`, { method: 'DELETE', headers: jsonHeaders, body: JSON.stringify({ userId }) }).catch(() => null);
+    if (!res?.ok) return patch(s.id, (x) => ({ ...x, mentions: before }));
+    if (!after.length) setMentionSheet(false);
+  }
+
+  async function addToMyStory() {
+    if (adding || !s || s.sharedByMe) return;
+    setAdding(true);
+    const id = s.id;
+    const res = await fetch(`/api/stories/${id}/share`, { method: 'POST' }).catch(() => null);
+    setAdding(false);
+    if (res?.ok || res?.status === 409) {
+      patch(id, (x) => ({ ...x, sharedByMe: true }));
+      setNote('Ditambahkan ke story-mu');
+      router.refresh();
+    } else {
+      setNote((await res?.json().catch(() => ({})))?.error ?? 'Gagal menambahkan. Coba lagi.');
+    }
+    setTimeout(() => setNote(''), 2500);
+  }
+
   async function remove() {
     if (!(await confirmBox(archive ? 'Hapus story ini dari arsip? Tidak bisa dikembalikan.' : 'Hapus story ini?'))) return;
     setHeld(true);
@@ -150,12 +190,21 @@ export function StoryViewer({
     else next();
   };
   const likeCount = list.find((x) => x.id === s.id)?.likeCount ?? 0;
+  const mediaCls = card
+    ? 'relative max-h-[64dvh] max-w-[86%] rounded-2xl object-contain shadow-[0_20px_60px_rgba(0,0,0,0.6)]'
+    : 'h-full w-full object-contain';
 
   return (
     <div className="fixed inset-0 z-[60] bg-black select-none" role="dialog" aria-modal="true" aria-label="Story">
-      <div className="mx-auto flex h-dvh max-w-xl items-center justify-center bg-black">
+      <div className="relative mx-auto flex h-dvh max-w-xl items-center justify-center overflow-hidden bg-black">
+        {card && (
+          s.media.type === 'image'
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img key={`bg-${s.id}`} src={mediaUrl(s.media.file)} alt="" aria-hidden draggable={false} className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-3xl" />
+            : <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-neutral-700 via-neutral-900 to-black" />
+        )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {s.media.type === 'image' ? <img key={s.id} src={mediaUrl(s.media.file)} alt="" draggable={false} className="h-full w-full object-contain" />
+        {s.media.type === 'image' ? <img key={s.id} src={mediaUrl(s.media.file)} alt="" draggable={false} className={mediaCls} />
           : <video
               key={s.id}
               ref={video}
@@ -165,7 +214,7 @@ export function StoryViewer({
               preload="auto"
               onTimeUpdate={(e) => { const v = e.currentTarget; if (v.duration) setProgress(v.currentTime / v.duration); }}
               onEnded={next}
-              className="h-full w-full object-contain"
+              className={mediaCls}
             />}
       </div>
 
@@ -193,15 +242,40 @@ export function StoryViewer({
               {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
             </button>
           )}
+          {isOwner && s.mentions.length > 0 && (
+            <button onClick={() => setMentionSheet(true)} aria-label="Kelola mention" className="relative grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">
+              <AtSign size={19} />
+              <span className={`absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-extrabold leading-none ${s.mentionsHidden ? 'bg-white/40 text-black' : 'bg-white text-black'}`}>{s.mentions.length}</span>
+            </button>
+          )}
           {(isOwner || me.role === 'admin') && (
             <button onClick={remove} aria-label="Hapus story" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><Trash2 size={19} /></button>
           )}
           <button onClick={finish} aria-label="Tutup" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={22} /></button>
         </div>
+        {s.reshareFrom && (
+          <div className="pointer-events-auto mt-3 flex justify-center">
+            {s.reshareFrom.id === 'gone'
+              ? <span className="rounded-full bg-black/40 px-3.5 py-1.5 text-[13px] font-bold backdrop-blur">Story dari akun yang dihapus</span>
+              : (
+                <Link href={`/u/${s.reshareFrom.id}`} className="flex items-center gap-2 rounded-full bg-black/40 py-1 pl-1 pr-3.5 text-[13px] font-bold backdrop-blur hover:bg-black/55">
+                  <Avatar user={s.reshareFrom} size={24} /> Story dari {handleOf(s.reshareFrom.name)}
+                </Link>
+              )}
+          </div>
+        )}
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-xl flex-col items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-12">
-        {s.text && <p className="pointer-events-auto max-w-full whitespace-pre-wrap break-words text-center text-[16px] font-semibold leading-snug drop-shadow">{s.text}</p>}
+        {s.mentions.length > 0 && !card && (
+          <div className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 ${isOwner && s.mentionsHidden ? 'opacity-50' : ''}`}>
+            {s.mentions.map((m) => (
+              <Link key={m.id} href={`/u/${m.id}`} className="rounded-lg bg-white px-2.5 py-1 text-[14px] font-extrabold text-black shadow-lg transition active:scale-95">{handleOf(m.name)}</Link>
+            ))}
+            {isOwner && s.mentionsHidden && <span className="text-[12px] font-semibold text-white/80">disembunyikan dari orang lain</span>}
+          </div>
+        )}
+        {s.text && <p className="pointer-events-auto max-w-full whitespace-pre-wrap break-words text-center text-[16px] font-semibold leading-snug drop-shadow"><RichText text={s.text} /></p>}
         {isOwner ? (
           <button onClick={openViewers} className="pointer-events-auto flex items-center gap-3 rounded-full bg-white/10 px-4 py-2 text-sm font-bold backdrop-blur hover:bg-white/15">
             <span className="flex items-center gap-1.5"><Eye size={17} /> {s.viewCount}</span>
@@ -209,6 +283,16 @@ export function StoryViewer({
           </button>
         ) : me.role !== 'guest' && !archive ? (
           <div className="pointer-events-auto flex w-full flex-col gap-2.5">
+            {s.mentionedMe && s.active && (
+              <button
+                type="button"
+                onClick={addToMyStory}
+                disabled={adding || s.sharedByMe}
+                className="flex items-center gap-2 self-center rounded-full bg-white px-4 py-2 text-sm font-bold text-black transition active:scale-95 disabled:bg-white/20 disabled:text-white"
+              >
+                {s.sharedByMe ? <><Check size={16} /> Sudah di story-mu</> : <><Plus size={16} /> {adding ? 'Menambahkan…' : 'Tambahkan ke story-mu'}</>}
+              </button>
+            )}
             {note && <p role="status" className="text-center text-[13px] font-semibold">{note}</p>}
             <div className="flex justify-between">
               {REACTIONS.map((e) => (
@@ -226,6 +310,46 @@ export function StoryViewer({
           </div>
         ) : null}
       </div>
+
+      {mentionSheet && isOwner && (
+        <div className="absolute inset-0 z-10 flex items-end justify-center">
+          <button aria-label="Tutup" onClick={() => setMentionSheet(false)} className="absolute inset-0 bg-black/60" />
+          <div className="rise relative flex max-h-[70dvh] w-full max-w-xl flex-col rounded-t-3xl border-t border-white/10 bg-neutral-950">
+            <div className="flex items-center justify-between px-5 pt-4">
+              <h2 className="text-lg font-extrabold">Mention di story ini</h2>
+              <button onClick={() => setMentionSheet(false)} aria-label="Tutup" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={20} /></button>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={s.mentionsHidden}
+              onClick={toggleHidden}
+              className="mx-5 mt-3 flex items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 text-left"
+            >
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block font-bold">Sembunyikan mention</span>
+                <span className="block text-[13px] text-white/55">Label @nama tidak terlihat orang lain. Hanya kamu yang melihatnya.</span>
+              </span>
+              <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${s.mentionsHidden ? 'bg-white' : 'bg-white/25'}`}>
+                <span className={`absolute top-1 h-5 w-5 rounded-full transition-all ${s.mentionsHidden ? 'left-6 bg-black' : 'left-1 bg-white'}`} />
+              </span>
+            </button>
+            <ul className="flex-1 overflow-y-auto px-5 pb-2 pt-3">
+              {s.mentions.map((m) => (
+                <li key={m.id} className="flex items-center gap-3 py-2">
+                  <Avatar user={m} size={40} />
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <UserName user={m} className="font-bold" />
+                    <p className="truncate text-[12px] text-white/45">{handleOf(m.name)}</p>
+                  </div>
+                  <button onClick={() => void dropMention(m.id)} className="rounded-full border border-white/20 px-3 py-1.5 text-[13px] font-bold hover:bg-white/10">Hapus</button>
+                </li>
+              ))}
+            </ul>
+            <p className="px-5 pb-[max(env(safe-area-inset-bottom),16px)] text-[12px] text-white/40">Pesan DM yang sudah terkirim ke orang yang disebut tidak ikut ditarik.</p>
+          </div>
+        </div>
+      )}
 
       {sheet && (
         <div className="absolute inset-0 z-10 flex items-end justify-center">
