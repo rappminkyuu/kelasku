@@ -52,9 +52,9 @@ function Act({ onClick, label, count, children }: { onClick: () => void; label: 
   );
 }
 
-function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setActive, onComments }: {
+function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setActive, onComments, onBlocked }: {
   post: PostView; index: number; isActive: boolean; near: boolean; muted: boolean; me: PublicUser;
-  followed: boolean; bump: number; setActive: (i: number) => void; onComments: (p: PostView) => void;
+  followed: boolean; bump: number; setActive: (i: number) => void; onComments: (p: PostView) => void; onBlocked: () => void;
 }) {
   const box = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -91,11 +91,20 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
     if (!v) return;
     if (isActive) {
       setPaused(false);
-      v.play().catch(() => setPaused(true));
+      // Coba putar dengan suara. Kalau browser menolak (belum ada interaksi), putar tanpa suara
+      // dan suara otomatis menyala begitu pengguna menyentuh layar.
+      v.play().catch(() => {
+        if (!v.muted) {
+          onBlocked();
+          v.muted = true;
+          v.play().catch(() => setPaused(true));
+        } else setPaused(true);
+      });
     } else {
       v.pause();
       v.currentTime = 0;
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, near]);
 
   useEffect(() => { if (video.current) video.current.muted = muted; }, [muted, near]);
@@ -254,11 +263,29 @@ export function ReelsFeed({ me, reels, following, startId }: {
   const scroller = useRef<HTMLDivElement>(null);
   const startIndex = Math.max(0, reels.findIndex((r) => r.id === startId));
   const [active, setActive] = useState(startIndex);
-  const [muted, setMuted] = useState(true);
+  // Suara langsung menyala; pengguna yang mematikannya.
+  const [muted, setMuted] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [sheet, setSheet] = useState<PostView | null>(null);
   const [bumps, setBumps] = useState<Record<string, number>>({});
   const followSet = new Set(following);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const onBlocked = useCallback(() => { setMuted(true); setBlocked(true); }, []);
+
+  // Kalau browser memblokir suara otomatis, nyalakan suara pada sentuhan pertama.
+  useEffect(() => {
+    if (!blocked) return;
+    const unlock = (e: Event) => {
+      setBlocked(false);
+      if (!(e.target as Element | null)?.closest?.('[data-mute]')) setMuted(false);
+    };
+    window.addEventListener('pointerup', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    return () => {
+      window.removeEventListener('pointerup', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, [blocked]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -274,7 +301,8 @@ export function ReelsFeed({ me, reels, following, startId }: {
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),14px)]">
         <h1 className={`text-2xl font-extrabold text-white ${SHADOW}`}>Reels</h1>
         <button
-          onClick={() => setMuted((m) => !m)}
+          data-mute
+          onClick={() => { setBlocked(false); setMuted((m) => !m); }}
           aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'}
           className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-black/40 text-white backdrop-blur transition active:scale-90"
         >
@@ -303,6 +331,7 @@ export function ReelsFeed({ me, reels, following, startId }: {
               bump={bumps[post.id] ?? 0}
               setActive={setActive}
               onComments={setSheet}
+              onBlocked={onBlocked}
             />
           ))}
         </div>
