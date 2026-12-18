@@ -24,7 +24,7 @@ function One({ char }: { char: string }) {
       draggable={false}
       loading="lazy"
       onError={() => setStep((s) => s + 1)}
-      style={{ display: 'inline-block', width: '1.25em', height: '1.25em', verticalAlign: '-0.3em', margin: '0 0.04em' }}
+      style={{ pointerEvents: 'none', userSelect: 'none', WebkitTouchCallout: 'none', display: 'inline-block', width: '1.25em', height: '1.25em', verticalAlign: '-0.3em', margin: '0 0.04em' }}
     />
   );
 }

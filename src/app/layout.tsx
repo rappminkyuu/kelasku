@@ -4,6 +4,7 @@ import { getMe } from '@/lib/auth';
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource/bebas-neue';
 import { DialogHost } from '@/components/DialogHost';
+import { NoImageMenu } from '@/components/NoImageMenu';
 import { NativeGalleryBridge } from '@/components/NativeGalleryBridge';
 import { PresencePing } from '@/components/PresencePing';
 import { PushRegistrar } from '@/components/PushRegistrar';
@@ -29,6 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {me && me.role !== 'guest' && <PresencePing />}
         <NativeGalleryBridge />
         <DialogHost />
+        <NoImageMenu />
       </body>
     </html>
   );

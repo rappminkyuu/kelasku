@@ -115,3 +115,6 @@ input, textarea, button { font: inherit; letter-spacing: inherit; }
   .liquid { background: rgba(40, 40, 44, .92); }
   header.sticky { background: rgba(0, 0, 0, .94); }
 }
+
+/* Tahan lama pada gambar tidak memunculkan menu/seret bawaan browser */
+img, video { -webkit-touch-callout: none; -webkit-user-drag: none; }
