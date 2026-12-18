@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { Header } from '@/components/Header';
-import { NewFilmForm } from '@/components/NewFilmForm';
+import { NewGalleryForm } from '@/components/NewGalleryForm';
 import { requireMe } from '@/lib/auth';
 
 export default async function NewPhotoPage() {
@@ -9,7 +9,7 @@ export default async function NewPhotoPage() {
   return (
     <>
       <Header title="Tambah foto" back />
-      <NewFilmForm kind="galeri" />
+      <NewGalleryForm />
     </>
   );
 }
