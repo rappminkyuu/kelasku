@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Camera, Dices, KeyRound, Search, Trash2, UserPlus, X } from 'lucide-react';
+import { Camera, Dices, Pencil, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { handleOf } from '@/lib/format';
@@ -23,6 +23,7 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [resetPin, setResetPin] = useState('');
+  const [newName, setNewName] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (!photo) return setPhotoUrl(null);
@@ -71,6 +72,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
   async function reset(id: string, who: string) {
     const done = await call(`/api/admin/users/${id}`, 'PATCH', { pin: resetPin }, `PIN ${who} direset ke ${resetPin}.`);
     if (done) { setEditing(null); setResetPin(''); }
+  }
+
+  async function rename(u: PublicUser) {
+    const done = await call(`/api/admin/users/${u.id}`, 'PATCH', { name: newName }, `Nama ${u.name} diganti jadi ${newName.trim()}.`);
+    if (done) { setEditing(null); setNewName(''); }
   }
 
   async function remove(u: PublicUser) {
@@ -131,7 +137,7 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
       <section className="glass overflow-hidden rounded-2xl">
         <div className="space-y-3 border-b border-white/10 p-4">
           <h2 className="font-bold">Semua akun ({users.length})</h2>
-          <p className="text-sm text-white/50">PIN tersimpan terenkripsi, jadi tidak bisa dilihat. Kalau siswa lupa PIN, reset di sini lalu minta dia menggantinya sendiri di Profil.</p>
+          <p className="text-sm text-white/50">PIN tersimpan terenkripsi, jadi tidak bisa dilihat. Klik ikon pensil untuk ganti nama akun atau reset PIN (berlaku juga untuk admin). Kalau siswa lupa PIN, reset di sini lalu minta dia menggantinya sendiri di Profil.</p>
           <div className="relative">
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
             <input className="input !rounded-full !py-2.5 !pl-10" placeholder="Cari akun" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -149,11 +155,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
               </div>
               <button
                 className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
-                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); }}
-                aria-label={`Reset PIN ${u.name}`}
+                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); }}
+                aria-label={`Ubah nama / reset PIN ${u.name}`}
                 aria-expanded={editing === u.id}
               >
-                <KeyRound size={17} />
+                <Pencil size={17} />
               </button>
               {u.id !== meId && (
                 <button className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-red-500/10 hover:text-red-400" onClick={() => remove(u)} aria-label={`Hapus ${u.name}`}>
@@ -162,10 +168,16 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
               )}
             </div>
             {editing === u.id && (
-              <div className="mt-3 flex gap-2">
+              <div className="mt-3 space-y-2">
+              <div className="flex gap-2">
+                <input className="input" placeholder="Nama baru" maxLength={40} value={newName} onChange={(e) => setNewName(e.target.value)} />
+                <button className="btn btn-primary" disabled={!newName.trim() || newName.trim() === u.name} onClick={() => rename(u)}>Ganti</button>
+              </div>
+              <div className="flex gap-2">
                 <input className="input tracking-[0.3em]" placeholder="PIN baru" inputMode="numeric" value={resetPin} onChange={(e) => setResetPin(digits(e.target.value))} autoFocus />
                 <button type="button" className="btn btn-ghost !px-4" onClick={() => setResetPin(random())} aria-label="Acak PIN"><Dices size={18} /></button>
                 <button className="btn btn-primary" disabled={resetPin.length < 4} onClick={() => reset(u.id, u.name)}>Simpan</button>
+              </div>
               </div>
             )}
           </div>

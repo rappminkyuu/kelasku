@@ -28,6 +28,12 @@ export async function PATCH(req: Request) {
     return bad((e as Error).message);
   }
 
+  const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()} and id <> ${me.id}`;
+  if (dup) {
+    await Promise.all([removeUpload(avatar), removeUpload(cover)]);
+    return bad('Nama itu sudah dipakai');
+  }
+
   const [old] = await sql`select avatar, cover from users where id = ${me.id}`;
   if (!old) {
     await Promise.all([removeUpload(avatar), removeUpload(cover)]);
@@ -35,7 +41,12 @@ export async function PATCH(req: Request) {
   }
   const nextAvatar = avatar ?? (removeAvatar ? null : old.avatar);
   const nextCover = cover ?? (removeCover ? null : old.cover);
-  await sql`update users set name = ${name}, bio = ${bio}, avatar = ${nextAvatar}, cover = ${nextCover} where id = ${me.id}`;
+  try {
+    await sql`update users set name = ${name}, bio = ${bio}, avatar = ${nextAvatar}, cover = ${nextCover} where id = ${me.id}`;
+  } catch {
+    await Promise.all([removeUpload(avatar), removeUpload(cover)]);
+    return bad('Nama itu sudah dipakai');
+  }
 
   if (avatar || removeAvatar) await removeUpload(old.avatar);
   if (cover || removeCover) await removeUpload(old.cover);

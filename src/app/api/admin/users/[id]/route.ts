@@ -4,14 +4,35 @@ import { removeUpload } from '@/lib/files';
 import { deleteUser } from '@/lib/mutations';
 import { hashPin, validPin } from '@/lib/pin';
 
-// Reset PIN siswa
+// Admin: ganti nama (usn) dan/atau reset PIN akun mana pun, termasuk sesama admin
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   if (!(await needAdmin())) return bad('Khusus admin', 403);
   const body = await req.json().catch(() => null);
-  if (!validPin(body?.pin)) return bad('PIN harus 4–8 angka');
+  if (!body) return bad('Permintaan tidak valid');
 
-  const done = await sql`update users set pin_hash = ${hashPin(body.pin)} where id = ${params.id} returning 1`;
-  return done.length ? ok() : bad('Akun tidak ditemukan', 404);
+  const hasName = typeof body.name === 'string';
+  const hasPin = body.pin !== undefined;
+  if (!hasName && !hasPin) return bad('Tidak ada yang diubah');
+
+  if (hasName) {
+    const name = body.name.trim().slice(0, 40);
+    if (!name) return bad('Nama tidak boleh kosong');
+    const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()} and id <> ${params.id}`;
+    if (dup) return bad('Nama itu sudah dipakai');
+    try {
+      const done = await sql`update users set name = ${name} where id = ${params.id} returning 1`;
+      if (!done.length) return bad('Akun tidak ditemukan', 404);
+    } catch {
+      return bad('Nama itu sudah dipakai');
+    }
+  }
+
+  if (hasPin) {
+    if (!validPin(body.pin)) return bad('PIN harus 4–8 angka');
+    const done = await sql`update users set pin_hash = ${hashPin(body.pin)} where id = ${params.id} returning 1`;
+    if (!done.length) return bad('Akun tidak ditemukan', 404);
+  }
+  return ok();
 }
 
 // Hapus akun beserta postingan dan komentarnya
