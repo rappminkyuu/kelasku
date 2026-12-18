@@ -1,5 +1,6 @@
 'use client';
 import { Heart, Send, X } from 'lucide-react';
+import { confirmBox } from '@/lib/dialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { timeAgo } from '@/lib/format';
@@ -10,7 +11,7 @@ import { RichText } from './RichText';
 import { StickerImage, StickerPick } from './Stickers';
 import { UserName } from './UserName';
 
-function Row({ c, onReply, isReply = false }: { c: CommentView; onReply: (comment: CommentView) => void; isReply?: boolean }) {
+function Row({ c, onReply, onDelete, isReply = false }: { c: CommentView; onReply: (comment: CommentView) => void; onDelete: (comment: CommentView) => void; isReply?: boolean }) {
   const [liked, setLiked] = useState(c.liked);
   const [n, setN] = useState(c.likeCount);
 
@@ -45,6 +46,11 @@ function Row({ c, onReply, isReply = false }: { c: CommentView; onReply: (commen
           <button type="button" onClick={() => onReply(c)} className="text-[11px] font-semibold text-white/45 hover:text-white/80">
             Balas
           </button>
+          {c.canDelete && (
+            <button type="button" onClick={() => onDelete(c)} className="text-[11px] font-semibold text-red-400/70 hover:text-red-400">
+              Hapus
+            </button>
+          )}
           {c.replyCount > 0 && <span className="text-[11px] text-white/35">{c.replyCount} balasan</span>}
         </div>
       </div>
@@ -58,7 +64,7 @@ function Row({ c, onReply, isReply = false }: { c: CommentView; onReply: (commen
 
 /** Panel komentar dari bawah, seperti di Reels Instagram. */
 export function ReelComments({ post, me, onClose, onAdded }: {
-  post: PostView; me: PublicUser; onClose: () => void; onAdded: () => void;
+  post: PostView; me: PublicUser; onClose: () => void; onAdded: (delta?: number) => void;
 }) {
   const [list, setList] = useState<CommentView[] | null>(null);
   const [text, setText] = useState('');
@@ -85,13 +91,29 @@ export function ReelComments({ post, me, onClose, onAdded }: {
       <div className={depth === 0 ? 'ml-[34px] border-l-2 border-white/15 pl-2' : depth === 1 ? 'ml-[18px] border-l-2 border-white/10 pl-2' : ''}>
         {items.map((r) => (
           <div key={r.id}>
-            <Row c={r} onReply={onReply} isReply />
+            <Row c={r} onReply={onReply} onDelete={remove} isReply />
             {renderReplies(r.id, depth + 1, onReply)}
           </div>
         ))}
       </div>
     );
   };
+
+  // Jumlah balasan di bawah komentar (ikut terhapus bersama komentar induknya).
+  const countBelow = (id: string): number => (kids.get(id) ?? []).reduce((n, k) => n + 1 + countBelow(k.id), 0);
+
+  async function remove(c: CommentView) {
+    if (!(await confirmBox('Hapus komentar ini?'))) return;
+    setError('');
+    const res = await fetch(`/api/comments/${c.id}`, { method: 'DELETE' }).catch(() => null);
+    if (!res?.ok) {
+      setError((await res?.json().catch(() => ({})))?.error ?? 'Gagal menghapus komentar');
+      return;
+    }
+    onAdded(-(1 + countBelow(c.id)));
+    if (replyTo && (replyTo.id === c.id || countBelow(c.id) > 0)) setReplyTo(null);
+    await load();
+  }
 
   const startReply = useCallback((c: CommentView) => {
     setReplyTo(c);
@@ -152,7 +174,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
           {list?.length === 0 && <p className="px-6 py-10 text-center text-sm text-white/50">Belum ada komentar. Jadilah yang pertama.</p>}
           {roots.map((root) => (
             <section key={root.id} className="border-b border-white/[0.06] pb-1">
-              <Row c={root} onReply={startReply} />
+              <Row c={root} onReply={startReply} onDelete={remove} />
               {renderReplies(root.id, 0, startReply)}
             </section>
           ))}

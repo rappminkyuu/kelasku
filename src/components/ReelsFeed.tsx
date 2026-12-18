@@ -342,7 +342,7 @@ export function ReelsFeed({ me, reels, following, startId }: {
           post={sheet}
           me={me}
           onClose={closeSheet}
-          onAdded={() => setBumps((b) => ({ ...b, [sheet.id]: (b[sheet.id] ?? 0) + 1 }))}
+          onAdded={(d = 1) => setBumps((b) => ({ ...b, [sheet.id]: (b[sheet.id] ?? 0) + d }))}
         />
       )}
     </div>
