@@ -1,6 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { MAX_FILM_DESC, MAX_FILM_TITLE, type FilmView } from '@/lib/films';
+import type { FilmView } from '@/lib/films';
+
+// Sama dengan batas di server (lib/films.ts). Jangan impor nilainya dari sana: file itu memuat database.
+const MAX_FILM_TITLE = 80;
+const MAX_FILM_DESC = 500;
 
 /** Dialog ubah judul dan deskripsi film/foto. Judul foto Galeri boleh kosong. */
 export function EditFilmDialog({ film, onClose, onSaved }: { film: FilmView; onClose: () => void; onSaved: () => void }) {
