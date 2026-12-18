@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const body = await req.json().catch(() => null);
   let sticker: string | null = null;
   try {
-    if (me.role !== 'guest') sticker = await cleanSticker(body?.sticker);
+    sticker = await cleanSticker(body?.sticker);
   } catch (e) {
     return bad((e as Error).message);
   }

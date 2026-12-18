@@ -10,7 +10,7 @@ import { RichText } from './RichText';
 import { StickerImage, StickerPick } from './Stickers';
 import { UserName } from './UserName';
 
-function Row({ c }: { c: CommentView }) {
+function Row({ c, onReply }: { c: CommentView; onReply: (comment: CommentView) => void }) {
   const [liked, setLiked] = useState(c.liked);
   const [n, setN] = useState(c.likeCount);
 
@@ -40,6 +40,12 @@ function Row({ c }: { c: CommentView }) {
         <div className="whitespace-pre-wrap break-words text-[14px] leading-snug">
           {c.sticker ? <StickerImage file={c.sticker} /> : <RichText text={c.text} />}
         </div>
+        <div className="mt-1 flex items-center gap-3">
+          <button type="button" onClick={() => onReply(c)} className="text-[11px] font-semibold text-white/45 hover:text-white/80">
+            Balas
+          </button>
+          {c.replyCount > 0 && <span className="text-[11px] text-white/35">{c.replyCount} balasan</span>}
+        </div>
       </div>
       <button onClick={like} aria-pressed={liked} aria-label={liked ? 'Batal suka' : 'Suka'} className="flex w-9 shrink-0 flex-col items-center gap-0.5 pt-1 text-white/55 active:scale-90">
         <Heart size={16} fill={liked ? '#ff3040' : 'none'} className={liked ? 'text-[#ff3040]' : ''} />
@@ -55,6 +61,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
 }) {
   const [list, setList] = useState<CommentView[] | null>(null);
   const [text, setText] = useState('');
+  const [replyTo, setReplyTo] = useState<CommentView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const box = useRef<HTMLDivElement>(null);
@@ -80,11 +87,12 @@ export function ReelComments({ post, me, onClose, onAdded }: {
     const res = await fetch(`/api/posts/${post.id}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sticker ? { sticker } : { text }),
+      body: JSON.stringify(sticker ? { sticker, parentId: replyTo?.id ?? null } : { text, parentId: replyTo?.id ?? null }),
     }).catch(() => null);
     setBusy(false);
     if (res?.ok) {
       if (!sticker) setText('');
+      setReplyTo(null);
       onAdded();
       await load();
       requestAnimationFrame(() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' }));
@@ -110,9 +118,15 @@ export function ReelComments({ post, me, onClose, onAdded }: {
         <div ref={box} className="flex-1 overflow-y-auto overscroll-contain py-1">
           {list === null && <p className="py-10 text-center text-sm text-white/50">Memuat…</p>}
           {list?.length === 0 && <p className="px-6 py-10 text-center text-sm text-white/50">Belum ada komentar. Jadilah yang pertama.</p>}
-          {list?.map((c) => <Row key={c.id} c={c} />)}
+          {list?.map((c) => <Row key={c.id} c={c} onReply={setReplyTo} />)}
         </div>
 
+        {replyTo && (
+          <div className="flex items-center justify-between border-t border-white/10 bg-white/[0.04] px-4 py-2 text-xs text-white/65">
+            <span>Membalas <b className="text-white">{replyTo.author.name}</b></span>
+            <button type="button" onClick={() => setReplyTo(null)} aria-label="Batal membalas" className="rounded-full p-1 hover:bg-white/10"><X size={14} /></button>
+          </div>
+        )}
         <form onSubmit={send} className="flex items-center gap-2.5 border-t border-white/10 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
           <Avatar user={me} size={34} />
           <input
@@ -123,7 +137,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
             aria-label="Komentar"
             className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-[15px] outline-none placeholder:text-white/40"
           />
-          {me.role !== 'guest' && <StickerPick disabled={busy} onSend={(file) => void send(undefined, file)} />}
+          <StickerPick disabled={busy} onSend={(file) => void send(undefined, file)} />
           <button disabled={busy || !text.trim()} aria-label="Kirim" className="grid h-10 w-10 place-items-center rounded-full bg-white text-black transition active:scale-90 disabled:opacity-30">
             <Send size={17} />
           </button>
