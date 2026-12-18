@@ -25,7 +25,7 @@ function draw(canvas: HTMLCanvasElement, bmp: ImageBitmap, mode: Mode) {
 const toBlob = (c: HTMLCanvasElement, type: string, q?: number) => new Promise<Blob | null>((r) => c.toBlob(r, type, q));
 
 /** Mengubah foto dari galeri menjadi stiker: potong persegi 512×512, simpan WebP (PNG kalau tidak didukung). */
-function StickerMaker({ file, onDone, onCancel }: { file: File; onDone: () => void; onCancel: () => void }) {
+export function StickerMaker({ file, onDone, onCancel }: { file: File; onDone: () => void; onCancel: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [bmp, setBmp] = useState<ImageBitmap | null>(null);
   const [mode, setMode] = useState<Mode>('fit');

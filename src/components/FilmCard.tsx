@@ -91,7 +91,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
   }
 
   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
-  const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" />;
+  const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" lightbox={{ title: film.title || (gallery ? 'Galeri' : 'Poster'), shareUrl: url, canDelete: film.canDelete, onDelete: remove }} />;
   const favBtn = film.canFavorite ? (
     <button
       onClick={toggleFav}

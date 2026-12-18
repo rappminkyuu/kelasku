@@ -1,0 +1,467 @@
+diff --git a/src/app/api/posts/route.ts b/src/app/api/posts/route.ts
+--- a/src/app/api/posts/route.ts
++++ b/src/app/api/posts/route.ts
+@@ -14,11 +14,14 @@
+ 
+   const body = await req.json().catch(() => null);
+   if (!body) return bad('Permintaan tidak valid');
++  const space = body.space === 'random' ? 'random' : 'feed';
++  await sql`alter table posts add column if not exists space text not null default 'feed'`;
+   const text = String(body.text ?? '').trim().slice(0, 500);
+ 
+   let media: Media | null = null;
+   try {
+     media = await checkMedia(body.media);
++    if (space === 'random' && (!media || media.type !== 'image' || text || body.poll)) return bad('RANDOM PICTURE hanya menerima satu foto tanpa teks atau video');
+   } catch (e) {
+     return bad((e as Error).message);
+   }
+@@ -42,8 +45,8 @@
+   try {
+     await sql.begin(async (tx) => {
+       await tx`
+-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at)
+-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now})`;
++        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space)
++        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space})`;
+       if (options.length) {
+         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
+         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -1,4 +1,4 @@
+-import { CalendarCheck, Clapperboard, Images, Shield } from 'lucide-react';
++import { CalendarCheck, Camera, Clapperboard, Images, Shield } from 'lucide-react';
+ import Link from 'next/link';
+ import { Feed } from '@/components/Feed';
+ import { StoryBar } from '@/components/StoryBar';
+@@ -13,6 +13,7 @@
+   const shortcuts = [
+     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster & Tugas', Icon: CalendarCheck }] : []),
+     { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
++    { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
+     { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
+     ...(me.role === 'admin' ? [{ href: '/admin', label: 'Panel Admin', Icon: Shield }] : []),
+   ];
+diff --git a/src/app/random-picture/page.tsx b/src/app/random-picture/page.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/app/random-picture/page.tsx
+@@ -0,0 +1,16 @@
++import { Camera } from 'lucide-react';
++import { Header } from '@/components/Header';
++import { PostCard } from '@/components/PostCard';
++import { RandomPictureComposer } from '@/components/RandomPictureComposer';
++import { requireMe } from '@/lib/auth';
++import { listRandomPictures } from '@/lib/queries';
++
++export const dynamic = 'force-dynamic';
++export default async function RandomPicturePage() {
++  const me = await requireMe('/random-picture');
++  const posts = await listRandomPictures(me);
++  return <><Header title="RANDOM PICTURE" back />
++    {me.role !== 'guest' && <RandomPictureComposer me={me}/>}
++    {posts.length ? posts.map(p => <PostCard key={p.id} post={p}/>) : <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Camera size={34} className="mb-3"/><p className="font-semibold text-white/70">Belum ada foto.</p><p className="mt-1 text-sm">Jadilah yang pertama membagikan RANDOM PICTURE.</p></div>}
++  </>;
++}
+diff --git a/src/components/FilmCard.tsx b/src/components/FilmCard.tsx
+--- a/src/components/FilmCard.tsx
++++ b/src/components/FilmCard.tsx
+@@ -91,7 +91,7 @@
+   }
+ 
+   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
+-  const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" />;
++  const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" lightbox={{ title: film.title || (gallery ? 'Galeri' : 'Poster'), shareUrl: url, canDelete: film.canDelete, onDelete: remove }} />;
+   const favBtn = film.canFavorite ? (
+     <button
+       onClick={toggleFav}
+diff --git a/src/components/GalleryGrid.tsx b/src/components/GalleryGrid.tsx
+--- a/src/components/GalleryGrid.tsx
++++ b/src/components/GalleryGrid.tsx
+@@ -1,63 +1,21 @@
+ 'use client';
+ import { Heart, MessageCircle } from 'lucide-react';
+-import Link from 'next/link';
+-import { useEffect, useRef, useState } from 'react';
++import { useRouter } from 'next/navigation';
++import { confirmBox } from '@/lib/dialog';
++
+ import type { FilmView } from '@/lib/films';
+-import { mediaUrl } from '@/lib/media';
++import { ImageLightbox } from './ImageLightbox';
+ 
+-/** Rasio dibatasi supaya kisi tetap rapi: tidak terlalu tinggi atau terlalu lebar. */
+-const ratioOf = (f: FilmView) => {
+-  const { w, h } = f.poster;
+-  if (!w || !h) return 1;
+-  return Math.min(1.5, Math.max(0.7, w / h));
+-};
+-
++const ratioOf = (f: FilmView) => { const { w, h } = f.poster; if (!w || !h) return 1; return Math.min(1.5, Math.max(0.7, w / h)); };
+ function Tile({ film, priority }: { film: FilmView; priority: boolean }) {
+-  const img = useRef<HTMLImageElement>(null);
+-  const [loaded, setLoaded] = useState(false);
+-  const src = mediaUrl(film.thumb ?? film.poster.file);
+-
+-  // gambar yang sudah ada di cache bisa selesai sebelum React siap
+-  useEffect(() => { if (img.current?.complete && img.current.naturalWidth > 0) setLoaded(true); }, []);
+-
+-  return (
+-    <Link
+-      href={`/galeri/${film.id}`}
+-      aria-label={film.title || 'Buka foto'}
+-      className="group relative mb-1.5 block break-inside-avoid overflow-hidden rounded-xl bg-white/[0.06] active:scale-[0.98]"
+-      style={{ aspectRatio: String(ratioOf(film)), transition: 'transform .15s' }}
+-    >
+-      {/* eslint-disable-next-line @next/next/no-img-element */}
+-      <img
+-        ref={img}
+-        src={src}
+-        alt={film.title}
+-        loading={priority ? 'eager' : 'lazy'}
+-        decoding="async"
+-        fetchPriority={priority ? 'high' : 'auto'}
+-        onLoad={() => setLoaded(true)}
+-        className={`h-full w-full object-cover transition-[opacity,transform] duration-500 group-hover:scale-[1.03] ${loaded ? 'opacity-100' : 'opacity-0'}`}
+-      />
+-      {(film.title || film.favCount > 0 || film.commentCount > 0) && (
+-        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2.5 pb-2 pt-10">
+-          {film.title && <p className="line-clamp-2 text-[13px] font-bold leading-tight">{film.title}</p>}
+-          {(film.favCount > 0 || film.commentCount > 0) && (
+-            <p className="mt-1 flex items-center gap-3 text-[11px] font-semibold text-white/80">
+-              {film.favCount > 0 && <span className="flex items-center gap-1"><Heart size={11} fill="currentColor" /> {film.favCount}</span>}
+-              {film.commentCount > 0 && <span className="flex items-center gap-1"><MessageCircle size={11} fill="currentColor" /> {film.commentCount}</span>}
+-            </p>
+-          )}
+-        </div>
+-      )}
+-    </Link>
+-  );
++  const router = useRouter();
++  async function remove() { if (!(await confirmBox('Hapus foto ini? Komentarnya ikut terhapus.'))) return; const res = await fetch(`/api/films/${film.id}`, { method: 'DELETE' }); if (res.ok) router.refresh(); }
++  return <div className="group relative mb-1.5 block break-inside-avoid overflow-hidden rounded-xl bg-white/[0.06]" style={{ aspectRatio: String(ratioOf(film)) }}>
++    <div className="h-full w-full"><ImageLightbox file={film.poster.file} title={film.title || 'Foto galeri'} shareUrl={`/galeri/${film.id}`} canDelete={film.canDelete} onDelete={remove}/></div>
++    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2.5 pb-2 pt-10">
++      {film.title && <p className="line-clamp-2 text-[13px] font-bold leading-tight">{film.title}</p>}
++      {(film.favCount > 0 || film.commentCount > 0) && <p className="mt-1 flex items-center gap-3 text-[11px] font-semibold text-white/80">{film.favCount > 0 && <span className="flex items-center gap-1"><Heart size={11} fill="currentColor"/> {film.favCount}</span>}{film.commentCount > 0 && <span className="flex items-center gap-1"><MessageCircle size={11}/> {film.commentCount}</span>}</p>}
++    </div>
++  </div>;
+ }
+-
+-/** Galeri bentuk kisi dua kolom (masonry): banyak foto terlihat sekaligus, sekali ketuk untuk membuka. */
+-export function GalleryGrid({ films }: { films: FilmView[] }) {
+-  return (
+-    <div className="columns-2 gap-1.5 p-1.5">
+-      {films.map((f, i) => <Tile key={f.id} film={f} priority={i < 4} />)}
+-    </div>
+-  );
+-}
++export function GalleryGrid({ films }: { films: FilmView[] }) { return <div className="columns-2 gap-1.5 p-1.5">{films.map((f,i) => <Tile key={f.id} film={f} priority={i<4}/>)}</div>; }
+diff --git a/src/components/ImageLightbox.tsx b/src/components/ImageLightbox.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/ImageLightbox.tsx
+@@ -0,0 +1,63 @@
++'use client';
++import { useEffect, useState } from 'react';
++import { Check, Download, MoreVertical, Share2, Sticker, Trash2, X } from 'lucide-react';
++import { mediaUrl } from '@/lib/media';
++import { StickerMaker } from './StickerPanel';
++
++export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = false, onDelete }: { file: string; title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void }) {
++  const [open, setOpen] = useState(false);
++  const [menu, setMenu] = useState(false);
++  const [note, setNote] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [stickerFile, setStickerFile] = useState<File | null>(null);
++  const src = mediaUrl(file);
++  useEffect(() => {
++    if (!open) return;
++    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); setMenu(false); } };
++    document.addEventListener('keydown', key); document.body.style.overflow = 'hidden';
++    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
++  }, [open]);
++  async function share() {
++    try { const url = `${location.origin}${shareUrl}`; if (navigator.share) await navigator.share({ title, url }); else { await navigator.clipboard.writeText(url); setNote('Tautan disalin'); } } catch { /* dibatalkan */ }
++  }
++  async function save() {
++    try { const r = await fetch(src); if (!r.ok) throw new Error(); const blob = await r.blob(); const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = file.split('/').pop() || 'foto.jpg'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1500); setNote('Foto disimpan'); } catch { window.open(src, '_blank'); }
++  }
++  async function sticker() {
++    setBusy(true);
++    try {
++      const res = await fetch(src); if (!res.ok) throw new Error('Foto tidak bisa dibuka');
++      const blob = await res.blob();
++      setStickerFile(new File([blob], `foto-stiker.${blob.type === 'image/png' ? 'png' : 'webp'}`, { type: blob.type === 'image/png' ? 'image/png' : 'image/webp' }));
++      setMenu(false); setOpen(false);
++    } catch { setNote('Foto tidak bisa dijadikan stiker'); }
++    setBusy(false);
++  }
++  async function remove() {
++    if (!onDelete) return;
++    await onDelete(); setOpen(false); setMenu(false);
++  }
++  return <>
++    <button type="button" onClick={() => setOpen(true)} className="block h-full w-full" aria-label="Perbesar foto">
++      {/* eslint-disable-next-line @next/next/no-img-element */}<img src={src} alt={title} className="h-full w-full object-contain" />
++    </button>
++    {stickerFile && <StickerMaker file={stickerFile} onDone={() => { setStickerFile(null); setNote('Stiker tersimpan'); }} onCancel={() => setStickerFile(null)} />}
++    {open && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/95 p-3" role="dialog" aria-modal="true" aria-label="Pratinjau foto" onClick={() => {setOpen(false); setMenu(false);}}>
++      <button type="button" onClick={() => {setOpen(false);setMenu(false);}} aria-label="Tutup" className="absolute right-4 top-5 z-10 grid h-10 w-10 place-items-center rounded-full bg-white/10"><X size={22}/></button>
++      <div className="absolute left-4 top-6 max-w-[65%] truncate text-sm font-semibold">{title}</div>
++      <div className="flex max-h-[82dvh] max-w-full items-center justify-center" onClick={e => e.stopPropagation()}>
++        {/* eslint-disable-next-line @next/next/no-img-element */}<img src={src} alt={title} className="max-h-[82dvh] max-w-full object-contain" />
++      </div>
++      <div className="absolute bottom-7 right-4" onClick={e => e.stopPropagation()}>
++        <button type="button" onClick={() => setMenu(v => !v)} aria-label="Menu foto" className="grid h-12 w-12 place-items-center rounded-full bg-white/15 backdrop-blur"><MoreVertical size={23}/></button>
++        {menu && <div className="absolute bottom-14 right-0 min-w-52 overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 p-1 shadow-2xl">
++          <button onClick={() => void share()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Share2 size={17}/> Bagikan</button>
++          <button onClick={() => void sticker()} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Sticker size={17}/> {busy ? 'Menyimpan…' : 'Jadikan stiker'}</button>
++          <button onClick={() => void save()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Download size={17}/> Simpan ke galeri</button>
++          {canDelete && <button onClick={() => void remove()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-red-400 hover:bg-white/10"><Trash2 size={17}/> Hapus</button>}
++        </div>}
++      </div>
++      {note && <div className="absolute bottom-7 left-1/2 -translate-x-1/2 rounded-full bg-white/15 px-4 py-2 text-xs backdrop-blur">{note} <Check size={13} className="ml-1 inline"/></div>}
++    </div>}
++  </>;
++}
+diff --git a/src/components/MediaView.tsx b/src/components/MediaView.tsx
+--- a/src/components/MediaView.tsx
++++ b/src/components/MediaView.tsx
+@@ -1,16 +1,18 @@
+ /* eslint-disable @next/next/no-img-element */
+ import { mediaUrl } from '@/lib/media';
+ import type { Media } from '@/lib/types';
++import { ImageLightbox } from './ImageLightbox';
+ 
+ /** Menampilkan foto/video dengan rasio dan resolusi asli (tidak dipotong). */
+ export function MediaView({
+-  media, src, maxH = '75vh', className = '',
+-}: { media: Media; src?: string; maxH?: string; className?: string }) {
++  media, src, maxH = '75vh', className = '', lightbox,
++}: { media: Media; src?: string; maxH?: string; className?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void } }) {
+   const url = src ?? mediaUrl(media.file);
+   const ratio = media.w && media.h ? { aspectRatio: `${media.w} / ${media.h}` } : undefined;
+   return (
+     <div style={{ maxHeight: maxH, ...ratio }} className={`w-full overflow-hidden bg-black ${className}`}>
+       {media.type === 'image' ? (
++        lightbox ? <ImageLightbox file={media.file} title={lightbox.title} shareUrl={lightbox.shareUrl} canDelete={lightbox.canDelete} onDelete={lightbox.onDelete} /> :
+         <a href={url} target="_blank" rel="noreferrer" className="block h-full w-full" aria-label="Buka ukuran asli">
+           <img src={url} alt="" loading="lazy" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />
+         </a>
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -43,7 +43,7 @@
+     if (!(await confirmBox('Hapus postingan ini?'))) return;
+     const res = await fetch(`/api/posts/${post.id}`, { method: 'DELETE' });
+     if (res.ok) {
+-      if (detail) router.replace('/');
++      if (detail) router.replace(post.space === 'random' ? '/random-picture' : '/');
+       router.refresh();
+     }
+   }
+@@ -61,7 +61,7 @@
+   }
+ 
+   const avatar = <Avatar user={post.author} size={detail ? 48 : 42} />;
+-  const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" />;
++  const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.space === 'random' && post.media.type === 'image' ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove } : undefined} />;
+   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
+ 
+   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
+diff --git a/src/components/RandomPictureComposer.tsx b/src/components/RandomPictureComposer.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/RandomPictureComposer.tsx
+@@ -0,0 +1,44 @@
++'use client';
++import { ImagePlus, X } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { useEffect, useRef, useState } from 'react';
++import { uploadMedia } from '@/lib/media';
++import type { PublicUser } from '@/lib/types';
++import { Avatar } from './Avatar';
++
++export function RandomPictureComposer({ me }: { me: PublicUser }) {
++  const router = useRouter();
++  const input = useRef<HTMLInputElement>(null);
++  const [file, setFile] = useState<File | null>(null);
++  const [preview, setPreview] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [error, setError] = useState('');
++  useEffect(() => {
++    if (!file) { setPreview(''); return; }
++    const url = URL.createObjectURL(file); setPreview(url);
++    return () => URL.revokeObjectURL(url);
++  }, [file]);
++  async function submit(e: React.FormEvent) {
++    e.preventDefault(); if (!file || busy) return;
++    if (!file.type.startsWith('image/')) { setError('Hanya foto yang bisa diunggah.'); return; }
++    setBusy(true); setError('');
++    try {
++      const media = await uploadMedia(file, setProgress);
++      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media }) });
++      const data = await res.json().catch(() => ({}));
++      if (!res.ok) throw new Error(data.error || 'Gagal mengunggah foto');
++      setFile(null); router.refresh();
++    } catch (e) { setError((e as Error).message); }
++    setBusy(false); setProgress(0);
++  }
++  return <form onSubmit={submit} className="border-b border-white/10 px-4 py-4">
++    <div className="flex items-start gap-3"><Avatar user={me} size={42}/><div className="min-w-0 flex-1">
++      <p className="font-bold">Bagikan foto secara acak</p><p className="text-xs text-white/45">Khusus foto. Tanpa video dan tanpa teks.</p>
++      {preview && <div className="relative mt-3 overflow-hidden rounded-2xl border border-white/10"><img src={preview} alt="Pratinjau foto" className="max-h-80 w-full object-contain"/><button type="button" onClick={() => {setFile(null); if(input.current) input.current.value='';}} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/75" aria-label="Hapus pilihan"><X size={17}/></button></div>}
++      <input ref={input} hidden type="file" accept="image/*" onChange={e => {const f=e.target.files?.[0]??null; setFile(f); setError('');}} />
++      <div className="mt-3 flex items-center gap-2"><button type="button" onClick={() => input.current?.click()} disabled={busy} className="btn btn-ghost !py-2"><ImagePlus size={17}/> Pilih foto</button><button disabled={!file || busy} className="btn btn-primary !py-2">{busy ? `Mengunggah ${Math.round(progress*100)}%` : 'Bagikan foto'}</button></div>
++      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
++    </div></div>
++  </form>;
++}
+diff --git a/src/components/ReelComments.tsx b/src/components/ReelComments.tsx
+--- a/src/components/ReelComments.tsx
++++ b/src/components/ReelComments.tsx
+@@ -7,7 +7,7 @@
+ import type { PublicUser } from '@/lib/types';
+ import { Avatar } from './Avatar';
+ import { RichText } from './RichText';
+-import { StickerImage } from './Stickers';
++import { StickerImage, StickerPick } from './Stickers';
+ import { UserName } from './UserName';
+ 
+ function Row({ c }: { c: CommentView }) {
+@@ -72,19 +72,19 @@
+     return () => window.removeEventListener('keydown', key);
+   }, [onClose]);
+ 
+-  async function send(e: React.FormEvent) {
+-    e.preventDefault();
+-    if (busy || !text.trim()) return;
++  async function send(e?: React.FormEvent, sticker?: string) {
++    e?.preventDefault();
++    if (busy || (!sticker && !text.trim())) return;
+     setBusy(true);
+     setError('');
+     const res = await fetch(`/api/posts/${post.id}/comments`, {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
+-      body: JSON.stringify({ text }),
++      body: JSON.stringify(sticker ? { sticker } : { text }),
+     }).catch(() => null);
+     setBusy(false);
+     if (res?.ok) {
+-      setText('');
++      if (!sticker) setText('');
+       onAdded();
+       await load();
+       requestAnimationFrame(() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' }));
+@@ -123,6 +123,7 @@
+             aria-label="Komentar"
+             className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-[15px] outline-none placeholder:text-white/40"
+           />
++          {me.role !== 'guest' && <StickerPick disabled={busy} onSend={(file) => void send(undefined, file)} />}
+           <button disabled={busy || !text.trim()} aria-label="Kirim" className="grid h-10 w-10 place-items-center rounded-full bg-white text-black transition active:scale-90 disabled:opacity-30">
+             <Send size={17} />
+           </button>
+diff --git a/src/components/StickerPanel.tsx b/src/components/StickerPanel.tsx
+--- a/src/components/StickerPanel.tsx
++++ b/src/components/StickerPanel.tsx
+@@ -25,7 +25,7 @@
+ const toBlob = (c: HTMLCanvasElement, type: string, q?: number) => new Promise<Blob | null>((r) => c.toBlob(r, type, q));
+ 
+ /** Mengubah foto dari galeri menjadi stiker: potong persegi 512×512, simpan WebP (PNG kalau tidak didukung). */
+-function StickerMaker({ file, onDone, onCancel }: { file: File; onDone: () => void; onCancel: () => void }) {
++export function StickerMaker({ file, onDone, onCancel }: { file: File; onDone: () => void; onCancel: () => void }) {
+   const canvas = useRef<HTMLCanvasElement>(null);
+   const [bmp, setBmp] = useState<ImageBitmap | null>(null);
+   const [mode, setMode] = useState<Mode>('fit');
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -14,6 +14,7 @@
+ }
+ export interface PostView {
+   id: string;
++  space: 'feed' | 'random';
+   text: string;
+   media: Media | null;
+   poll: PollView | null;
+@@ -91,10 +92,12 @@
+ 
+ /* ───────────── Postingan ───────────── */
+ 
+-async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean }) {
++async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
+   if (o.ids && !o.ids.length) return [];
++  // Migrasi ringan agar fitur RANDOM PICTURE bisa dipakai pada database lama.
++  await sql`alter table posts add column if not exists space text not null default 'feed'`;
+   const rows = await sql<Row[]>`
+-    select p.id, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++    select p.id, p.space, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
+       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
+       (select count(*) from comments x where x.post_id = p.id)::int as comment_count,
+@@ -106,10 +109,12 @@
+       ${o.id ? sql`and p.id = ${o.id}` : sql``}
+       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
+       ${o.video ? sql`and p.media_type = 'video'` : sql``}
++      ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
+     order by p.created_at desc limit ${o.limit ?? 100}`;
+   const polls = await loadPolls(me.id, rows.map((r) => r.id));
+   return rows.map((r): PostView => ({
+     id: r.id,
++    space: r.space === 'random' ? 'random' : 'feed',
+     text: r.text,
+     media: rowMedia(r),
+     poll: polls.get(r.id) ?? null,
+@@ -168,7 +173,8 @@
+   }));
+ }
+ 
+-export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId });
++export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId, space: 'feed' });
++export const listRandomPictures = (me: PublicUser) => selectPosts(me, { space: 'random', limit: 100 });
+ 
+ /** Reels = semua postingan yang berisi video, terbaru dulu. */
+ export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
+@@ -176,7 +182,7 @@
+ export const listComments = (me: PublicUser, postId: string) => selectComments(me, { postId });
+ 
+ export async function getPost(me: PublicUser, id: string) {
+-  const [post] = await selectPosts(me, { id });
++  const [post] = await selectPosts(me, { id, anySpace: true });
+   if (!post) return null;
+   return { post, comments: await selectComments(me, { postId: id }) };
+ }
+@@ -186,7 +192,7 @@
+   const rows = await sql<Row[]>`
+     select id, post_id, comment_id, created_at from reposts where user_id = ${userId} order by created_at desc`;
+   const [posts, comments] = await Promise.all([
+-    selectPosts(me, { ids: rows.filter((r) => r.postId).map((r) => r.postId), limit: 1000 }),
++    selectPosts(me, { ids: rows.filter((r) => r.postId).map((r) => r.postId), limit: 1000, anySpace: true }),
+     selectComments(me, { ids: rows.filter((r) => r.commentId).map((r) => r.commentId) }),
+   ]);
+   const out: RepostEntry[] = [];
+diff --git a/supabase/schema.sql b/supabase/schema.sql
+--- a/supabase/schema.sql
++++ b/supabase/schema.sql
+@@ -18,10 +18,14 @@
+   media_file text,
+   media_w int,
+   media_h int,
+-  created_at bigint not null
+-);
++  created_at bigint not null,
++  space text not null default 'feed' check (space in ('feed','random'))
++);
++create index if not exists posts_space_created_idx on posts (space, created_at desc);
+ create index if not exists posts_created_idx on posts (created_at desc);
+ create index if not exists posts_author_idx on posts (author_id, created_at desc);
++alter table posts add column if not exists space text not null default 'feed';
++create index if not exists posts_space_created_idx on posts (space, created_at desc);
+ 
+ create table if not exists post_likes (
+   post_id text not null references posts(id) on delete cascade,

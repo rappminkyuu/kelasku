@@ -7,7 +7,7 @@ import type { CommentView, PostView } from '@/lib/queries';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
 import { RichText } from './RichText';
-import { StickerImage } from './Stickers';
+import { StickerImage, StickerPick } from './Stickers';
 import { UserName } from './UserName';
 
 function Row({ c }: { c: CommentView }) {
@@ -72,19 +72,19 @@ export function ReelComments({ post, me, onClose, onAdded }: {
     return () => window.removeEventListener('keydown', key);
   }, [onClose]);
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy || !text.trim()) return;
+  async function send(e?: React.FormEvent, sticker?: string) {
+    e?.preventDefault();
+    if (busy || (!sticker && !text.trim())) return;
     setBusy(true);
     setError('');
     const res = await fetch(`/api/posts/${post.id}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(sticker ? { sticker } : { text }),
     }).catch(() => null);
     setBusy(false);
     if (res?.ok) {
-      setText('');
+      if (!sticker) setText('');
       onAdded();
       await load();
       requestAnimationFrame(() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' }));
@@ -123,6 +123,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
             aria-label="Komentar"
             className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-[15px] outline-none placeholder:text-white/40"
           />
+          {me.role !== 'guest' && <StickerPick disabled={busy} onSend={(file) => void send(undefined, file)} />}
           <button disabled={busy || !text.trim()} aria-label="Kirim" className="grid h-10 w-10 place-items-center rounded-full bg-white text-black transition active:scale-90 disabled:opacity-30">
             <Send size={17} />
           </button>

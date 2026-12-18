@@ -14,11 +14,14 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => null);
   if (!body) return bad('Permintaan tidak valid');
+  const space = body.space === 'random' ? 'random' : 'feed';
+  await sql`alter table posts add column if not exists space text not null default 'feed'`;
   const text = String(body.text ?? '').trim().slice(0, 500);
 
   let media: Media | null = null;
   try {
     media = await checkMedia(body.media);
+    if (space === 'random' && (!media || media.type !== 'image' || text || body.poll)) return bad('RANDOM PICTURE hanya menerima satu foto tanpa teks atau video');
   } catch (e) {
     return bad((e as Error).message);
   }
@@ -42,8 +45,8 @@ export async function POST(req: Request) {
   try {
     await sql.begin(async (tx) => {
       await tx`
-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at)
-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now})`;
+        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space)
+        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space})`;
       if (options.length) {
         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;

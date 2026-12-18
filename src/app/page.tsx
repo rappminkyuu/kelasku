@@ -1,4 +1,4 @@
-import { CalendarCheck, Clapperboard, Images, Shield } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, Images, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -13,6 +13,7 @@ export default async function Home() {
   const shortcuts = [
     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster & Tugas', Icon: CalendarCheck }] : []),
     { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
+    { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
     { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
     ...(me.role === 'admin' ? [{ href: '/admin', label: 'Panel Admin', Icon: Shield }] : []),
   ];

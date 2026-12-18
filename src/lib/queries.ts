@@ -14,6 +14,7 @@ export interface PollView {
 }
 export interface PostView {
   id: string;
+  space: 'feed' | 'random';
   text: string;
   media: Media | null;
   poll: PollView | null;
@@ -91,10 +92,12 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
 
 /* ───────────── Postingan ───────────── */
 
-async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean }) {
+async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
   if (o.ids && !o.ids.length) return [];
+  // Migrasi ringan agar fitur RANDOM PICTURE bisa dipakai pada database lama.
+  await sql`alter table posts add column if not exists space text not null default 'feed'`;
   const rows = await sql<Row[]>`
-    select p.id, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+    select p.id, p.space, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
       (select count(*) from comments x where x.post_id = p.id)::int as comment_count,
@@ -106,10 +109,12 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
       ${o.id ? sql`and p.id = ${o.id}` : sql``}
       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
       ${o.video ? sql`and p.media_type = 'video'` : sql``}
+      ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
     order by p.created_at desc limit ${o.limit ?? 100}`;
   const polls = await loadPolls(me.id, rows.map((r) => r.id));
   return rows.map((r): PostView => ({
     id: r.id,
+    space: r.space === 'random' ? 'random' : 'feed',
     text: r.text,
     media: rowMedia(r),
     poll: polls.get(r.id) ?? null,
@@ -168,7 +173,8 @@ async function selectComments(me: PublicUser, o: { postId?: string; ids?: string
   }));
 }
 
-export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId });
+export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId, space: 'feed' });
+export const listRandomPictures = (me: PublicUser) => selectPosts(me, { space: 'random', limit: 100 });
 
 /** Reels = semua postingan yang berisi video, terbaru dulu. */
 export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
@@ -176,7 +182,7 @@ export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video
 export const listComments = (me: PublicUser, postId: string) => selectComments(me, { postId });
 
 export async function getPost(me: PublicUser, id: string) {
-  const [post] = await selectPosts(me, { id });
+  const [post] = await selectPosts(me, { id, anySpace: true });
   if (!post) return null;
   return { post, comments: await selectComments(me, { postId: id }) };
 }
@@ -186,7 +192,7 @@ export async function listReposts(me: PublicUser, userId: string) {
   const rows = await sql<Row[]>`
     select id, post_id, comment_id, created_at from reposts where user_id = ${userId} order by created_at desc`;
   const [posts, comments] = await Promise.all([
-    selectPosts(me, { ids: rows.filter((r) => r.postId).map((r) => r.postId), limit: 1000 }),
+    selectPosts(me, { ids: rows.filter((r) => r.postId).map((r) => r.postId), limit: 1000, anySpace: true }),
     selectComments(me, { ids: rows.filter((r) => r.commentId).map((r) => r.commentId) }),
   ]);
   const out: RepostEntry[] = [];

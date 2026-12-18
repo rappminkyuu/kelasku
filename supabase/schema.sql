@@ -18,10 +18,14 @@ create table if not exists posts (
   media_file text,
   media_w int,
   media_h int,
-  created_at bigint not null
+  created_at bigint not null,
+  space text not null default 'feed' check (space in ('feed','random'))
 );
+create index if not exists posts_space_created_idx on posts (space, created_at desc);
 create index if not exists posts_created_idx on posts (created_at desc);
 create index if not exists posts_author_idx on posts (author_id, created_at desc);
+alter table posts add column if not exists space text not null default 'feed';
+create index if not exists posts_space_created_idx on posts (space, created_at desc);
 
 create table if not exists post_likes (
   post_id text not null references posts(id) on delete cascade,

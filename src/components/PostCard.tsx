@@ -43,7 +43,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
     if (!(await confirmBox('Hapus postingan ini?'))) return;
     const res = await fetch(`/api/posts/${post.id}`, { method: 'DELETE' });
     if (res.ok) {
-      if (detail) router.replace('/');
+      if (detail) router.replace(post.space === 'random' ? '/random-picture' : '/');
       router.refresh();
     }
   }
@@ -61,7 +61,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   }
 
   const avatar = <Avatar user={post.author} size={detail ? 48 : 42} />;
-  const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" />;
+  const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.space === 'random' && post.media.type === 'image' ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove } : undefined} />;
   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
 
   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
