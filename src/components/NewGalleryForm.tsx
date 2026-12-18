@@ -8,6 +8,21 @@ const MAX_FILES = 30;
 const MAX_TITLE = 80;
 const PARALLEL = 3;
 
+/** Buat gambar kecil (maks 720 px, WebP) dari foto asli, supaya kisi Galeri ringan dan tidak patah-patah. */
+async function makeThumb(file: File): Promise<File | null> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 720 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale));
+    c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/webp', 0.82));
+    return blob ? new File([blob], 'thumb.webp', { type: 'image/webp' }) : null;
+  } catch { return null; }
+}
+
 type State = 'idle' | 'uploading' | 'done' | 'error';
 interface Item { id: string; file: File; url: string; title: string; titleOpen: boolean; state: State; progress: number; error?: string }
 
@@ -52,6 +67,7 @@ export function NewGalleryForm() {
 
     // 1) unggah file ke R2, beberapa sekaligus
     const uploaded = new Map<string, Uploaded>();
+    const thumbs = new Map<string, string>();
     const queue = [...todo];
     async function worker() {
       for (let it = queue.shift(); it; it = queue.shift()) {
@@ -59,6 +75,8 @@ export function NewGalleryForm() {
         try {
           const up = await uploadMedia(it.file, (f) => patch(it.id, { progress: f }));
           uploaded.set(it.id, up);
+          const tf = await makeThumb(it.file);
+          if (tf) { try { thumbs.set(it.id, (await uploadMedia(tf)).file); } catch { /* tanpa gambar kecil */ } }
           patch(it.id, { progress: 1 });
         } catch (err) {
           patch(it.id, { state: 'error', error: (err as Error).message });
@@ -75,7 +93,7 @@ export function NewGalleryForm() {
       const res = await fetch('/api/films', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: it.title, description: '', poster, kind: 'galeri' }),
+        body: JSON.stringify({ title: it.title, description: '', poster, thumb: thumbs.get(it.id), kind: 'galeri' }),
       }).catch(() => null);
       if (res?.ok) patch(it.id, { state: 'done' });
       else {

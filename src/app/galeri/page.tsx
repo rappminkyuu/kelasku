@@ -1,6 +1,6 @@
 import { Images, Plus } from 'lucide-react';
 import Link from 'next/link';
-import { FilmList } from '@/components/FilmCard';
+import { GalleryGrid } from '@/components/GalleryGrid';
 import { Header } from '@/components/Header';
 import { requireMe } from '@/lib/auth';
 import { listFilms } from '@/lib/films';
@@ -27,7 +27,7 @@ export default async function GaleriPage() {
           <p className="mt-1 text-sm">{canAdd ? 'Jadi yang pertama membagikan foto kelas.' : 'Siswa bisa membagikan foto kelas di sini.'}</p>
         </div>
       ) : (
-        <FilmList films={films} />
+        <GalleryGrid films={films} />
       )}
     </>
   );

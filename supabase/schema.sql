@@ -173,6 +173,7 @@ create index if not exists channel_messages_idx on channel_messages (channel_id,
 
 -- Foto profil grup & saluran (nama file di R2, opsional)
 alter table chats add column if not exists avatar text;
+alter table films add column if not exists poster_thumb text;
 alter table channels add column if not exists avatar text;
 
 -- Story (hilang dari beranda setelah 24 jam, tetap tersimpan di arsip pemiliknya)

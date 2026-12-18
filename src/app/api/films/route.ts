@@ -30,11 +30,19 @@ export async function POST(req: Request) {
     return bad('Harus berupa foto');
   }
 
+  // Gambar kecil opsional (dibuat klien untuk kisi Galeri). Kalau tidak valid, abaikan saja.
+  let thumb: string | null = null;
+  if (kind === 'galeri' && body.thumb) {
+    try {
+      const t = await checkMedia({ file: body.thumb });
+      if (t?.type === 'image') thumb = t.file;
+    } catch { /* pakai poster asli */ }
+  }
   const id = randomUUID();
   try {
     await sql`
-      insert into films (id, kind, author_id, title, description, poster_file, poster_w, poster_h, created_at)
-      values (${id}, ${kind}, ${me.id}, ${title}, ${description}, ${poster.file}, ${poster.w ?? null}, ${poster.h ?? null}, ${Date.now()})`;
+      insert into films (id, kind, author_id, title, description, poster_file, poster_w, poster_h, poster_thumb, created_at)
+      values (${id}, ${kind}, ${me.id}, ${title}, ${description}, ${poster.file}, ${poster.w ?? null}, ${poster.h ?? null}, ${thumb}, ${Date.now()})`;
   } catch (e) {
     await removeUpload(poster.file);
     throw e;

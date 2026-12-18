@@ -16,6 +16,8 @@ export interface FilmView {
   title: string;
   description: string;
   poster: Media;
+  /** Gambar kecil (untuk kisi Galeri). null = foto lama, pakai poster asli. */
+  thumb: string | null;
   createdAt: number;
   author: PublicUser;
   favCount: number;
@@ -38,7 +40,7 @@ const SOMEONE: PublicUser = { id: 'guest', role: 'guest', name: 'Someone', bio: 
 
 async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string; kind?: FilmKind }): Promise<FilmView[]> {
   const rows = await sql<Row[]>`
-    select f.id, f.kind, f.title, f.description, f.author_id, f.poster_file, f.poster_w, f.poster_h, f.created_at, ${userCols()},
+    select f.id, f.kind, f.title, f.description, f.author_id, f.poster_file, f.poster_w, f.poster_h, f.poster_thumb, f.created_at, ${userCols()},
       (select count(*) from film_favorites x where x.film_id = f.id)::int as fav_count,
       exists(select 1 from film_favorites x where x.film_id = f.id and x.user_id = ${me.id}) as favorited,
       (select count(*) from film_comments x where x.film_id = f.id)::int as comment_count
@@ -54,6 +56,7 @@ async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string
     title: r.title,
     description: r.description,
     poster: { type: 'image', file: r.posterFile, w: r.posterW ?? undefined, h: r.posterH ?? undefined },
+    thumb: r.posterThumb ?? null,
     createdAt: r.createdAt,
     author: rowUser(r),
     favCount: r.favCount,
