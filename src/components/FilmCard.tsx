@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, Download, MessageCircle, Repeat2, Share } from 'lucide-react';
+import { Check, Download, Heart, MessageCircle, Share } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -96,11 +96,11 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
     <button
       onClick={toggleFav}
       aria-pressed={fav}
-      aria-label={fav ? `Hapus dari ${noun} favorit` : `Jadikan ${noun} favorit`}
-      title={fav ? `Hapus dari ${noun} favorit` : `Jadikan ${noun} favorit`}
-      className={`${btn} active:scale-90 ${fav ? '!text-white' : ''}`}
+      aria-label={fav ? `Hapus love dari ${noun}` : `Love ${noun} ini`}
+      title={fav ? `Hapus love dari ${noun}` : `Love ${noun} ini`}
+      className={`${btn} active:scale-90 ${fav ? '!text-rose-500' : 'hover:!text-rose-400'}`}
     >
-      <Repeat2 size={icon} strokeWidth={fav ? 3 : 2} />
+      <Heart key={String(fav)} size={icon} strokeWidth={2} className={fav ? 'fill-rose-500 animate-heart-pop' : ''} />
       {!detail && <span className="text-[13px]">{favCount || ''}</span>}
     </button>
   ) : <span className="w-[34px]" />;
@@ -183,7 +183,7 @@ export function FilmList({ films, label }: { films: FilmView[]; label?: string }
         <div key={f.id}>
           {label && (
             <p className="flex items-center gap-2 px-4 pt-3 text-[13px] font-semibold text-white/50">
-              <Repeat2 size={15} /> {label}
+              <Heart size={15} className="fill-rose-500 text-rose-500" /> {label}
             </p>
           )}
           <FilmPost film={f} />

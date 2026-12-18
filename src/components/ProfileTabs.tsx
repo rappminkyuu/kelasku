@@ -1,5 +1,5 @@
 'use client';
-import { Camera, Clapperboard, Heart, LayoutList, Play, Repeat2, Settings, X } from 'lucide-react';
+import { Camera, Heart, LayoutList, Play, Repeat2, Settings, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import type { PostView, RepostEntry } from '@/lib/queries';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
 import { CommentItem } from './CommentItem';
-import { FilmList } from './FilmCard';
+import { FavoriteFilms } from './FavoriteFilms';
 import { LogoutButton } from './LogoutButton';
 import { PostCard } from './PostCard';
 import { TabBar } from './TabBar';
@@ -37,7 +37,7 @@ export function ProfileTabs({
     { key: 'posts' as const, label: 'Postingan', Icon: LayoutList },
     { key: 'reels' as const, label: 'Reels', Icon: Play },
     { key: 'reposts' as const, label: 'Posting ulang', Icon: Repeat2 },
-    { key: 'films' as const, label: 'Film favorit', Icon: Clapperboard },
+    { key: 'films' as const, label: 'Film favorit', Icon: Heart },
     ...(own ? [{ key: 'settings' as const, label: 'Pengaturan', Icon: Settings }] : []),
   ];
   const who = own ? 'Kamu' : user.name;
@@ -97,17 +97,7 @@ export function ProfileTabs({
           )
       )}
 
-      {tab === 'films' && (
-        films.length
-          ? <FilmList films={films} label={`${who} memfavoritkan film`} />
-          : (
-            <div className="flex flex-col items-center px-8 py-16 text-center text-white/50">
-              <Clapperboard size={30} className="mb-3" />
-              <p className="font-semibold text-white/70">{own ? 'Belum ada film favoritmu.' : `${user.name} belum punya film favorit.`}</p>
-              {own && <p className="mt-1 text-sm">Buka halaman Film, lalu tap Jadikan favorit di poster yang kamu suka.</p>}
-            </div>
-          )
-      )}
+      {tab === 'films' && <FavoriteFilms films={films} name={user.name} own={own} />}
 
       {tab === 'settings' && own && (
         <div className="divide-y divide-white/10">
