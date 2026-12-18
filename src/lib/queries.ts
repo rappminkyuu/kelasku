@@ -91,7 +91,7 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
 
 /* ───────────── Postingan ───────────── */
 
-async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number }) {
+async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean }) {
   if (o.ids && !o.ids.length) return [];
   const rows = await sql<Row[]>`
     select p.id, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
@@ -105,6 +105,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
       ${o.id ? sql`and p.id = ${o.id}` : sql``}
       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
+      ${o.video ? sql`and p.media_type = 'video'` : sql``}
     order by p.created_at desc limit ${o.limit ?? 100}`;
   const polls = await loadPolls(me.id, rows.map((r) => r.id));
   return rows.map((r): PostView => ({
@@ -168,6 +169,11 @@ async function selectComments(me: PublicUser, o: { postId?: string; ids?: string
 }
 
 export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId });
+
+/** Reels = semua postingan yang berisi video, terbaru dulu. */
+export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
+
+export const listComments = (me: PublicUser, postId: string) => selectComments(me, { postId });
 
 export async function getPost(me: PublicUser, id: string) {
   const [post] = await selectPosts(me, { id });

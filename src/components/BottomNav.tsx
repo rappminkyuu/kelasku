@@ -1,5 +1,5 @@
 'use client';
-import { Home, MessageCircle, Plus, UserRound, Users } from 'lucide-react';
+import { Clapperboard, Home, MessageCircle, Plus, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -26,6 +26,7 @@ export function BottomNav({ me }: { me: PublicUser }) {
 
   const items = [
     { href: '/', label: 'Beranda', Icon: Home, active: path === '/' || path.startsWith('/post/'), bordered: false },
+    { href: '/reels', label: 'Reels', Icon: Clapperboard, active: path.startsWith('/reels'), bordered: false },
     { href: '/siswa', label: 'Teman', Icon: Users, active: path.startsWith('/siswa') || path.startsWith('/u/'), bordered: false },
     ...(me.role !== 'guest' ? [{ href: '/compose', label: 'Posting', Icon: Plus, active: path === '/compose', bordered: true }] : []),
     ...(me.role !== 'guest' ? [{ href: '/chat', label: 'Pesan', Icon: MessageCircle, active: path.startsWith('/chat') || path.startsWith('/saluran'), bordered: false }] : []),
