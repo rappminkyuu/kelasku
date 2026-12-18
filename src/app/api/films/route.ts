@@ -15,7 +15,8 @@ export async function POST(req: Request) {
   if (!body) return bad('Permintaan tidak valid');
   const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_FILM_TITLE);
   const description = String(body.description ?? '').replace(/\r\n/g, '\n').trim().slice(0, MAX_FILM_DESC);
-  if (!title) return bad('Judul wajib diisi');
+  const kind = body.kind === 'galeri' ? 'galeri' : 'film';
+  if (!title && kind === 'film') return bad('Judul wajib diisi');
 
   let poster: Media | null = null;
   try {
@@ -29,7 +30,6 @@ export async function POST(req: Request) {
     return bad('Harus berupa foto');
   }
 
-  const kind = body.kind === 'galeri' ? 'galeri' : 'film';
   const id = randomUUID();
   try {
     await sql`

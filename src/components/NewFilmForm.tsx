@@ -65,9 +65,11 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
           <div className="relative mx-auto aspect-[2/3] w-56 overflow-hidden rounded-2xl border border-white/10 bg-black">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={preview} alt="Pratinjau poster" className="h-full w-full object-cover" />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-3 pb-3 pt-14">
-              <p className="film-title text-[26px]">{title.trim() || 'Judul film'}</p>
-            </div>
+            {(!gallery || title.trim()) && (
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-3 pb-3 pt-14">
+                <p className="film-title text-[26px]">{title.trim() || 'Judul film'}</p>
+              </div>
+            )}
             <button type="button" disabled={busy} onClick={() => { setFile(null); if (input.current) input.current.value = ''; }} aria-label="Ganti poster" className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/70 backdrop-blur hover:bg-black">
               <X size={16} />
             </button>
@@ -81,14 +83,14 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
       </div>
 
       <label className="block">
-        <span className="mb-2 flex justify-between text-sm font-semibold text-white/60">{gallery ? 'Judul foto' : 'Judul film'} <span className="font-normal text-white/40">{title.length}/{MAX_TITLE}</span></span>
+        <span className="mb-2 flex justify-between text-sm font-semibold text-white/60">{gallery ? 'Judul foto (opsional)' : 'Judul film'} <span className="font-normal text-white/40">{title.length}/{MAX_TITLE}</span></span>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={MAX_TITLE}
           placeholder={gallery ? 'Contoh: Praktik di Lab 4' : 'Contoh: Bayangan di Lab Komputer'}
           className="input film-title !text-2xl"
-          required
+          required={!gallery}
         />
       </label>
 
@@ -113,7 +115,7 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
         </div>
       )}
       {error && <p className="text-sm text-red-400">{error}</p>}
-      <button className="btn btn-primary w-full" disabled={busy || !file || !title.trim()}>{busy ? 'Menyimpan…' : gallery ? 'Tambah foto' : 'Tambah film'}</button>
+      <button className="btn btn-primary w-full" disabled={busy || !file || (!gallery && !title.trim())}>{busy ? 'Menyimpan…' : gallery ? 'Tambah foto' : 'Tambah film'}</button>
     </form>
   );
 }

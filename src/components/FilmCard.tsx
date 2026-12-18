@@ -5,11 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FilmView } from '@/lib/films';
-import { fullDate, handleOf, timeAgo } from '@/lib/format';
-import { Avatar } from './Avatar';
+import { fullDate, timeAgo } from '@/lib/format';
 import { MediaView } from './MediaView';
 import { MoreMenu } from './MoreMenu';
-import { UserName } from './UserName';
 
 /** Kartu film gaya Beranda. `detail` = tampilan halaman film (seperti detail postingan). */
 export function FilmPost({ film, detail = false }: { film: FilmView; detail?: boolean }) {
@@ -18,8 +16,6 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
   const [favCount, setFavCount] = useState(film.favCount);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const handle = handleOf(film.author.name);
-  const href = film.author.id === 'gone' ? null : `/u/${film.author.id}`;
   const icon = detail ? 22 : 18;
   const gallery = film.kind === 'galeri';
   const noun = gallery ? 'foto' : 'film';
@@ -66,7 +62,6 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
     } catch { /* dibatalkan */ }
   }
 
-  const avatar = <Avatar user={film.author} size={detail ? 48 : 42} />;
   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
   const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" />;
   const favBtn = film.canFavorite ? (
@@ -90,16 +85,13 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
   if (detail) {
     return (
       <article className="border-b border-white/10 px-4 pt-3">
-        <div className="flex items-center gap-3">
-          {href ? <Link href={href}>{avatar}</Link> : avatar}
-          <div className="min-w-0 flex-1 leading-tight">
-            <UserName user={film.author} className="font-bold" badge={18} />
-            <p className="truncate text-[15px] text-white/50">{handle}</p>
+        {film.canDelete && (
+          <div className="flex justify-end">
+            <MoreMenu onDelete={remove} label={`Hapus ${noun}`} />
           </div>
-          {film.canDelete && <MoreMenu onDelete={remove} label={`Hapus ${noun}`} />}
-        </div>
+        )}
 
-        <h2 className={`${titleClass} mt-3 ${gallery ? 'text-2xl' : 'text-[44px]'}`}>{film.title}</h2>
+        {film.title && <h2 className={`${titleClass} mt-3 ${gallery ? 'text-2xl' : 'text-[44px]'}`}>{film.title}</h2>}
         {film.description && <p className="mt-2 whitespace-pre-wrap break-words text-[17px] leading-snug">{film.description}</p>}
         {poster}
         <p className="mt-3 text-[15px] text-white/50" suppressHydrationWarning>{fullDate(film.createdAt)}</p>
@@ -119,21 +111,15 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
   }
 
   return (
-    <article className="flex gap-3 border-b border-white/10 px-4 py-3 transition-colors hover:bg-white/[0.02]">
-      {href ? <Link href={href} aria-label={`Profil ${film.author.name}`}>{avatar}</Link> : avatar}
-      <div className="min-w-0 flex-1">
+    <article className="border-b border-white/10 px-4 py-3 transition-colors hover:bg-white/[0.02]">
+      <div className="min-w-0">
         <div className="flex items-center gap-1 text-[15px]">
-          {href
-            ? <Link href={href} className="min-w-0 max-w-[55%] font-bold hover:underline"><UserName user={film.author} /></Link>
-            : <UserName user={film.author} className="max-w-[55%] font-bold" />}
-          <span className="min-w-0 truncate text-white/50">{handle}</span>
-          <span className="text-white/50">·</span>
           <Link href={url} className="shrink-0 text-white/50 hover:underline" suppressHydrationWarning>{timeAgo(film.createdAt)}</Link>
           {film.canDelete && <MoreMenu onDelete={remove} label={`Hapus ${noun}`} />}
         </div>
 
         <Link href={url} className="block">
-          <h3 className={`${titleClass} mt-0.5 ${gallery ? 'text-lg' : 'text-[30px]'}`}>{film.title}</h3>
+          {film.title && <h3 className={`${titleClass} mt-0.5 ${gallery ? 'text-lg' : 'text-[30px]'}`}>{film.title}</h3>}
           {film.description && <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[15px] leading-[1.45]">{film.description}</p>}
         </Link>
         {poster}
