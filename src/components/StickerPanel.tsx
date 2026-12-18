@@ -184,7 +184,7 @@ function AnimatedMaker({ file, onDone, onCancel }: { file: File; onDone: () => v
             setProgress((i + 1) / total);
           }
           if (bytes > MAX_ANIM_BYTES) continue; // terlalu besar: ulangi dengan ukuran lebih kecil
-          result = new File(encodeApng(frames, Math.round(1000 / fps)), 'stiker.png', { type: 'image/png' });
+         result = new File(encodeApng(frames, Math.round(1000 / fps)) as BlobPart[], 'stiker.png', { type: 'image/png' });
           break;
         }
         if (!result) throw new Error('Video ini terlalu berat. Coba potong lebih pendek.');
