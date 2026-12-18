@@ -1,6 +1,7 @@
 'use client';
 import { Heart, Send, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { timeAgo } from '@/lib/format';
 import type { CommentView, PostView } from '@/lib/queries';
 import type { PublicUser } from '@/lib/types';
@@ -92,8 +93,9 @@ export function ReelComments({ post, me, onClose, onAdded }: {
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60" onClick={onClose}>
+  // Di-portal ke body supaya berada di atas navbar (layer Reels punya stacking context sendiri).
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60" onClick={onClose}>
       <div
         role="dialog"
         aria-label="Komentar"
@@ -127,6 +129,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
         </form>
         {error && <p className="px-4 pb-2 text-sm text-red-400">{error}</p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
