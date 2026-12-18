@@ -1,8 +1,8 @@
 'use client';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-export function MoreMenu({ onDelete, label }: { onDelete: () => void; label: string }) {
+export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit' }: { onDelete: () => void; label: string; onEdit?: () => void; editLabel?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -27,6 +27,14 @@ export function MoreMenu({ onDelete, label }: { onDelete: () => void; label: str
       </button>
       {open && (
         <div className="glass-nav absolute right-0 top-9 z-20 w-52 overflow-hidden rounded-2xl">
+          {onEdit && (
+            <button
+              onClick={() => { setOpen(false); onEdit(); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold hover:bg-white/10"
+            >
+              <Pencil size={17} /> {editLabel}
+            </button>
+          )}
           <button
             onClick={() => { setOpen(false); onDelete(); }}
             className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-red-400 hover:bg-white/10"

@@ -16,6 +16,7 @@ export async function POST(req: Request) {
   const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_FILM_TITLE);
   const description = String(body.description ?? '').replace(/\r\n/g, '\n').trim().slice(0, MAX_FILM_DESC);
   const kind = body.kind === 'galeri' ? 'galeri' : 'film';
+  if (kind === 'galeri' && me.role !== 'admin') return bad('Hanya admin yang bisa menambah foto ke Galeri', 403);
   if (!title && kind === 'film') return bad('Judul wajib diisi');
 
   let poster: Media | null = null;

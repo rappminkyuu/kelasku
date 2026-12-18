@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export default async function GaleriPage() {
   const me = await requireMe('/galeri');
   const films = await listFilms(me, 'galeri');
-  const canAdd = me.role !== 'guest';
+  const canAdd = me.role === 'admin';
 
   return (
     <>
@@ -24,7 +24,7 @@ export default async function GaleriPage() {
         <div className="flex flex-col items-center px-8 py-20 text-center text-white/50">
           <Images size={34} className="mb-3" />
           <p className="font-semibold text-white/70">Belum ada foto.</p>
-          <p className="mt-1 text-sm">{canAdd ? 'Jadi yang pertama membagikan foto kelas.' : 'Siswa bisa membagikan foto kelas di sini.'}</p>
+          <p className="mt-1 text-sm">{canAdd ? 'Tambahkan foto kelas pertama.' : 'Admin akan membagikan foto kelas di sini.'}</p>
         </div>
       ) : (
         <GalleryGrid films={films} />

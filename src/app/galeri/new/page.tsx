@@ -5,7 +5,7 @@ import { requireMe } from '@/lib/auth';
 
 export default async function NewPhotoPage() {
   const me = await requireMe('/galeri/new');
-  if (me.role === 'guest') redirect('/galeri');
+  if (me.role !== 'admin') redirect('/galeri');
   return (
     <>
       <Header title="Tambah foto" back />

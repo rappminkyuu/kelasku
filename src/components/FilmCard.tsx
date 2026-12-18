@@ -1,11 +1,13 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, MessageCircle, Repeat2, Share } from 'lucide-react';
+import { Check, Download, MessageCircle, Repeat2, Share } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FilmView } from '@/lib/films';
 import { fullDate, timeAgo } from '@/lib/format';
+import { mediaUrl } from '@/lib/media';
+import { EditFilmDialog } from './EditFilmDialog';
 import { MediaView } from './MediaView';
 import { MoreMenu } from './MoreMenu';
 
@@ -16,6 +18,8 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
   const [favCount, setFavCount] = useState(film.favCount);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const icon = detail ? 22 : 18;
   const gallery = film.kind === 'galeri';
   const noun = gallery ? 'foto' : 'film';
@@ -50,6 +54,30 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
     }
   }
 
+  /** Simpan foto asli ke perangkat. Lewat blob supaya benar-benar terunduh (bukan hanya terbuka di tab baru). */
+  async function download() {
+    if (saving) return;
+    setSaving(true);
+    const src = mediaUrl(film.poster.file);
+    const ext = film.poster.file.split('.').pop() ?? 'jpg';
+    const base = (film.title || `kelasku-${film.id.slice(0, 8)}`).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'kelasku';
+    try {
+      const res = await fetch(src);
+      if (!res.ok) throw new Error('gagal');
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${base}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch {
+      window.open(src, '_blank'); // cadangan: buka foto asli, lalu tahan untuk menyimpan
+    }
+    setSaving(false);
+  }
+
   async function share() {
     const full = `${location.origin}${url}`;
     try {
@@ -76,6 +104,14 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
       {!detail && <span className="text-[13px]">{favCount || ''}</span>}
     </button>
   ) : <span className="w-[34px]" />;
+  const downloadBtn = (
+    <button onClick={download} disabled={saving} aria-label="Unduh foto" title="Unduh foto" className={`${btn} disabled:opacity-50`}>
+      <Download size={icon} />
+    </button>
+  );
+  const editDialog = editing && (
+    <EditFilmDialog film={film} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); router.refresh(); }} />
+  );
   const shareBtn = (
     <button onClick={share} aria-label="Bagikan" className={btn}>
       {copied ? <Check size={icon} /> : <Share size={icon} />}
@@ -87,7 +123,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
       <article className="border-b border-white/10 px-4 pt-3">
         {film.canDelete && (
           <div className="flex justify-end">
-            <MoreMenu onDelete={remove} label={`Hapus ${noun}`} />
+            <MoreMenu onDelete={remove} label={`Hapus ${noun}`} onEdit={() => setEditing(true)} editLabel={`Edit ${noun}`} />
           </div>
         )}
 
@@ -104,8 +140,10 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
         <div className="flex justify-around border-t border-white/10 py-1">
           <a href="#komentar" aria-label="Komentar" className={btn}><MessageCircle size={icon} /></a>
           {favBtn}
+          {downloadBtn}
           {shareBtn}
         </div>
+        {editDialog}
       </article>
     );
   }
@@ -115,7 +153,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
       <div className="min-w-0">
         <div className="flex items-center gap-1 text-[15px]">
           <Link href={url} className="shrink-0 text-white/50 hover:underline" suppressHydrationWarning>{timeAgo(film.createdAt)}</Link>
-          {film.canDelete && <MoreMenu onDelete={remove} label={`Hapus ${noun}`} />}
+          {film.canDelete && <MoreMenu onDelete={remove} label={`Hapus ${noun}`} onEdit={() => setEditing(true)} editLabel={`Edit ${noun}`} />}
         </div>
 
         <Link href={url} className="block">
@@ -129,9 +167,11 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
             <MessageCircle size={icon} /> <span className="text-[13px]">{film.commentCount || ''}</span>
           </Link>
           {favBtn}
+          {downloadBtn}
           {shareBtn}
         </div>
       </div>
+      {editDialog}
     </article>
   );
 }
