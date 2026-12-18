@@ -68,25 +68,30 @@ export function ReelComments({ post, me, onClose, onAdded }: {
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
 
-  // Susun utas: komentar utama + semua balasannya (balasan dari balasan ikut di utas yang sama).
+  // Susun pohon: balasan tampil tepat di bawah komentar yang dibalas.
   const byId = new Map((list ?? []).map((c) => [c.id, c]));
   const isRoot = (c: CommentView) => !c.parentId || !byId.has(c.parentId);
-  const rootOf = (c: CommentView): string => {
-    let cur = c;
-    const seen = new Set<string>();
-    while (!isRoot(cur) && cur.parentId && !seen.has(cur.id)) {
-      seen.add(cur.id);
-      cur = byId.get(cur.parentId) ?? cur;
-    }
-    return cur.id;
-  };
   const roots = (list ?? []).filter(isRoot);
-  const threads = new Map<string, CommentView[]>();
+  const kids = new Map<string, CommentView[]>();
   for (const c of list ?? []) {
-    if (isRoot(c)) continue;
-    const id = rootOf(c);
-    threads.set(id, [...(threads.get(id) ?? []), c]);
+    if (isRoot(c) || !c.parentId) continue;
+    kids.set(c.parentId, [...(kids.get(c.parentId) ?? []), c]);
   }
+  // Indentasi dibatasi 2 tingkat; balasan yang lebih dalam tetap sejajar, ditandai "Membalas <nama>".
+  const renderReplies = (parentId: string, depth: number, onReply: (c: CommentView) => void): React.ReactNode => {
+    const items = kids.get(parentId);
+    if (!items?.length) return null;
+    return (
+      <div className={depth === 0 ? 'ml-[34px] border-l-2 border-white/15 pl-2' : depth === 1 ? 'ml-[18px] border-l-2 border-white/10 pl-2' : ''}>
+        {items.map((r) => (
+          <div key={r.id}>
+            <Row c={r} onReply={onReply} isReply />
+            {renderReplies(r.id, depth + 1, onReply)}
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   const startReply = useCallback((c: CommentView) => {
     setReplyTo(c);
@@ -145,19 +150,12 @@ export function ReelComments({ post, me, onClose, onAdded }: {
         <div ref={box} className="flex-1 overflow-y-auto overscroll-contain py-1">
           {list === null && <p className="py-10 text-center text-sm text-white/50">Memuat…</p>}
           {list?.length === 0 && <p className="px-6 py-10 text-center text-sm text-white/50">Belum ada komentar. Jadilah yang pertama.</p>}
-          {roots.map((root) => {
-            const replies = threads.get(root.id) ?? [];
-            return (
-              <section key={root.id} className="border-b border-white/[0.06]">
-                <Row c={root} onReply={startReply} />
-                {replies.length > 0 && (
-                  <div className="ml-[34px] border-l-2 border-white/15 pb-1 pl-2">
-                    {replies.map((r) => <Row key={r.id} c={r} onReply={startReply} isReply />)}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+          {roots.map((root) => (
+            <section key={root.id} className="border-b border-white/[0.06] pb-1">
+              <Row c={root} onReply={startReply} />
+              {renderReplies(root.id, 0, startReply)}
+            </section>
+          ))}
         </div>
 
         {replyTo && (
