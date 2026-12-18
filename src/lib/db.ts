@@ -10,7 +10,7 @@ const g = globalThis as unknown as { __sql?: ReturnType<typeof postgres> };
 export const sql =
   (g.__sql ??= postgres(url, {
     prepare: false, // wajib untuk pooler mode transaksi
-    max: 1, // serverless: satu koneksi per instance
+    max: 3, // beberapa koneksi per instance, supaya query paralel dalam satu halaman benar-benar paralel
     idle_timeout: 20,
     transform: postgres.camel,
     // bigint (waktu dalam ms & count) dibaca sebagai number biasa

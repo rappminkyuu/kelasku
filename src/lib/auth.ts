@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { sql } from './db';
 import { toPublic, type PublicUser } from './types';
@@ -61,13 +62,14 @@ export function setSession(id: string, role: Session['role']) {
 }
 export const clearSession = () => cookies().delete(COOKIE);
 
-export async function getMe(): Promise<PublicUser | null> {
+/** Di-cache per permintaan: layout dan halaman sama-sama memanggilnya, tapi database hanya ditanya sekali. */
+export const getMe = cache(async (): Promise<PublicUser | null> => {
   const s = verify(cookies().get(COOKIE)?.value);
   if (!s) return null;
   if (s.role === 'guest') return { id: s.id, role: 'guest', name: 'Someone', bio: '', avatar: null, cover: null };
   const [user] = await sql`select id, role, name, bio, avatar, cover from users where id = ${s.id}`;
   return user ? toPublic(user as never) : null;
-}
+});
 
 /** Hanya terima path internal ("/u/abc"), supaya ?next= tidak bisa dipakai membuka situs lain. */
 export const safeNext = (v: unknown): string | null =>
