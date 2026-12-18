@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { uploadMedia } from '@/lib/media';
 import type { PublicUser } from '@/lib/types';
-import { Avatar } from './Avatar';
 
 export function RandomPictureComposer({ me }: { me: PublicUser }) {
   const router = useRouter();
@@ -33,7 +32,7 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
     setBusy(false); setProgress(0);
   }
   return <form onSubmit={submit} className="border-b border-white/10 px-4 py-4">
-    <div className="flex items-start gap-3"><Avatar user={me} size={42}/><div className="min-w-0 flex-1">
+    <div className="flex items-start gap-3"><img src="/random-picture-avatar.webp" alt="Secret, someone" width={42} height={42} className="h-[42px] w-[42px] shrink-0 rounded-full object-cover"/><div className="min-w-0 flex-1">
       <p className="font-bold">Bagikan foto secara acak</p><p className="text-xs text-white/45">Khusus foto. Tanpa video dan tanpa teks.</p>
       {preview && <div className="relative mt-3 overflow-hidden rounded-2xl border border-white/10"><img src={preview} alt="Pratinjau foto" className="max-h-80 w-full object-contain"/><button type="button" onClick={() => {setFile(null); if(input.current) input.current.value='';}} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/75" aria-label="Hapus pilihan"><X size={17}/></button></div>}
       <input ref={input} hidden type="file" accept="image/*" onChange={e => {const f=e.target.files?.[0]??null; setFile(f); setError('');}} />
