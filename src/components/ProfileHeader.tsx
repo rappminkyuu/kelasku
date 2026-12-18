@@ -1,0 +1,31 @@
+import { handleOf } from '@/lib/format';
+import type { ProfileStats } from '@/lib/social';
+import type { PublicUser } from '@/lib/types';
+import { AvatarZoom } from './AvatarZoom';
+import { ProfileSocial } from './ProfileSocial';
+import { UserName } from './UserName';
+import { mediaUrl } from '@/lib/media';
+
+export function ProfileHeader({
+  user, stats, own = false, canInteract = true,
+}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean }) {
+  return (
+    <div className="border-b border-white/10">
+      <div className="aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent">
+        {user.cover && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={mediaUrl(user.cover)} alt="" className="h-full w-full object-cover" />
+        )}
+      </div>
+      <div className="flex flex-col items-center px-4 pb-5 text-center">
+        <div className="-mt-12 rounded-full border-4 border-black bg-black">
+          <AvatarZoom user={user} size={96} />
+        </div>
+        <h2 className="mt-3 max-w-full text-xl font-extrabold leading-tight"><UserName user={user} badge={22} className="justify-center" /></h2>
+        <p className="text-[15px] text-white/50">{handleOf(user.name)}</p>
+        <ProfileSocial userId={user.id} stats={stats} own={own} canInteract={canInteract} />
+        {user.bio && <p className="mt-4 max-w-sm whitespace-pre-wrap text-[15px]">{user.bio}</p>}
+      </div>
+    </div>
+  );
+}

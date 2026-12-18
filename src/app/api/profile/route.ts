@@ -1,0 +1,43 @@
+import { bad, needUser, ok } from '@/lib/api';
+import { sql } from '@/lib/db';
+import { isBlob, removeUpload, saveUpload } from '@/lib/files';
+
+async function pickImage(form: FormData, key: string): Promise<string | null> {
+  const f = form.get(key);
+  return isBlob(f) && f.size > 0 ? saveUpload(f) : null;
+}
+
+export async function PATCH(req: Request) {
+  const me = await needUser();
+  if (!me) return bad('Belum login', 401);
+
+  const form = await req.formData();
+  const name = String(form.get('name') ?? '').trim().slice(0, 40);
+  const bio = String(form.get('bio') ?? '').trim().slice(0, 160);
+  const removeAvatar = form.get('removeAvatar') === '1';
+  const removeCover = form.get('removeCover') === '1';
+  if (!name) return bad('Nama tidak boleh kosong');
+
+  let avatar: string | null = null;
+  let cover: string | null = null;
+  try {
+    avatar = await pickImage(form, 'avatar');
+    cover = await pickImage(form, 'cover');
+  } catch (e) {
+    await Promise.all([removeUpload(avatar), removeUpload(cover)]);
+    return bad((e as Error).message);
+  }
+
+  const [old] = await sql`select avatar, cover from users where id = ${me.id}`;
+  if (!old) {
+    await Promise.all([removeUpload(avatar), removeUpload(cover)]);
+    return bad('Akun tidak ditemukan', 404);
+  }
+  const nextAvatar = avatar ?? (removeAvatar ? null : old.avatar);
+  const nextCover = cover ?? (removeCover ? null : old.cover);
+  await sql`update users set name = ${name}, bio = ${bio}, avatar = ${nextAvatar}, cover = ${nextCover} where id = ${me.id}`;
+
+  if (avatar || removeAvatar) await removeUpload(old.avatar);
+  if (cover || removeCover) await removeUpload(old.cover);
+  return ok();
+}

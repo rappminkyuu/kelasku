@@ -1,0 +1,39 @@
+import { randomUUID } from 'crypto';
+import { bad, needAdmin, ok } from '@/lib/api';
+import { sql } from '@/lib/db';
+import { isBlob, removeUpload, saveUpload } from '@/lib/files';
+import { hashPin, validPin } from '@/lib/pin';
+
+// Admin membuat akun: nama, PIN awal, dan (opsional) foto akun. Sampul sengaja tidak bisa diatur admin.
+export async function POST(req: Request) {
+  if (!(await needAdmin())) return bad('Khusus admin', 403);
+
+  const form = await req.formData();
+  const name = String(form.get('name') ?? '').trim().slice(0, 40);
+  const pin = form.get('pin');
+  const role = form.get('role') === 'admin' ? 'admin' : 'student';
+  const file = form.get('avatar');
+  if (!name) return bad('Nama wajib diisi');
+  if (!validPin(pin)) return bad('PIN harus 4–8 angka');
+
+  const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()}`;
+  if (dup) return bad('Nama itu sudah dipakai');
+
+  let avatar: string | null = null;
+  if (isBlob(file) && file.size > 0) {
+    try {
+      avatar = await saveUpload(file);
+    } catch (e) {
+      return bad((e as Error).message);
+    }
+  }
+
+  try {
+    await sql`insert into users (id, role, name, bio, avatar, cover, pin_hash, created_at)
+      values (${randomUUID()}, ${role}, ${name}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
+  } catch {
+    await removeUpload(avatar);
+    return bad('Nama itu sudah dipakai');
+  }
+  return ok();
+}
