@@ -11,10 +11,18 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+/* Cahaya latar: lapisan tetap tersendiri (murah di HP). background-attachment: fixed membuat scroll patah-patah. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background-image:
     radial-gradient(900px 520px at 50% -12%, rgba(255,255,255,.10), transparent 60%),
     radial-gradient(600px 420px at 100% 100%, rgba(255,255,255,.05), transparent 60%);
-  background-attachment: fixed;
+  transform: translateZ(0);
 }
 /* Judul film: huruf kapital tinggi ala poster bioskop. */
 .film-title {
@@ -95,3 +103,15 @@ input, textarea, button { font: inherit; letter-spacing: inherit; }
 .dialog-pop { animation: dialog-pop .18s cubic-bezier(.2,.9,.3,1.2) }
 
 @keyframes loadbar { 0% { transform: translateX(-100%) } 100% { transform: translateX(300%) } }
+
+/* Layar sentuh (HP/APK): efek kaca buram dimatikan karena berat saat menggulir. Diganti latar pekat. */
+@media (hover: none) {
+  .backdrop-blur-xl, .backdrop-blur-2xl, .glass, .glass-nav, .liquid, .lens {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .glass-nav { background: rgba(28, 28, 31, .94); }
+  .glass { background: rgba(255, 255, 255, .08); }
+  .liquid { background: rgba(40, 40, 44, .92); }
+  header.sticky { background: rgba(0, 0, 0, .94); }
+}
