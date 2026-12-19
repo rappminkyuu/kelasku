@@ -2,7 +2,7 @@
 import { BarChart3, ImagePlus, Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { uploadMedia } from '@/lib/media';
+import { uploadMedia, uploadVideoThumb } from '@/lib/media';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
 
@@ -51,6 +51,7 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
     try {
       // Foto/video diunggah ASLI langsung ke R2 (tanpa lewat server Vercel).
       const media = file ? await uploadMedia(file, setProgress) : undefined;
+      if (file && media && file.type.startsWith('video/')) await uploadVideoThumb(file, media.file);
       const res = await fetch('/api/posts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

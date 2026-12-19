@@ -48,3 +48,53 @@ export async function uploadMedia(file: File, onProgress?: (fraction: number) =>
   });
   return { file: data.key, ...(await readSize(file)) };
 }
+
+
+/** Ambil satu gambar (JPEG, maks 1280 px) dari video, untuk preview saat link dibagikan. null kalau browser tidak bisa membaca videonya. */
+export function makeVideoThumb(file: File): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    let settled = false;
+    const done = (b: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(b);
+    };
+    const timer = setTimeout(() => done(null), 10000);
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.onerror = () => done(null);
+    v.onloadeddata = () => { v.currentTime = Math.min(0.6, (v.duration || 1) / 2); };
+    v.onseeked = () => {
+      try {
+        const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(v.videoWidth * k));
+        c.height = Math.max(1, Math.round(v.videoHeight * k));
+        c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob((b) => done(b), 'image/jpeg', 0.8);
+      } catch { done(null); }
+    };
+    v.src = url;
+  });
+}
+
+/** Unggah cuplikan untuk video yang barusan diunggah (videoKey = nama file video di R2). Gagal = diam saja, preview pakai kartu cadangan. */
+export async function uploadVideoThumb(video: File, videoKey: string): Promise<void> {
+  try {
+    const blob = await makeVideoThumb(video);
+    if (!blob) return;
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'image/jpeg', size: blob.size, thumbFor: videoKey }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    await fetch(data.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+  } catch { /* cuplikan hanya pelengkap */ }
+}
