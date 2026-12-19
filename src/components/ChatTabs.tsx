@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
-/** Pindah antara Obrolan dan Saluran. */
-export function ChatTabs({ active }: { active: 'chat' | 'saluran' }) {
+/** Pindah antara Obrolan, Saluran, dan Tongkrongan. */
+export function ChatTabs({ active }: { active: 'chat' | 'saluran' | 'tongkrongan' }) {
   const tab = (href: string, label: string, on: boolean) => (
     <Link
       href={href}
@@ -18,6 +18,7 @@ export function ChatTabs({ active }: { active: 'chat' | 'saluran' }) {
     <nav aria-label="Pesan dan saluran" className="sticky top-14 z-20 flex border-b border-white/10 bg-black/60 backdrop-blur-xl">
       {tab('/chat', 'Obrolan', active === 'chat')}
       {tab('/saluran', 'Saluran', active === 'saluran')}
+      {tab('/tongkrongan', 'Tongkrongan', active === 'tongkrongan')}
     </nav>
   );
 }

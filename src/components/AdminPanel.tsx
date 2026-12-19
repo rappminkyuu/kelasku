@@ -18,6 +18,7 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [newGender, setNewGender] = useState('');
   const photoInput = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -66,12 +67,13 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
     form.set('name', name);
     form.set('pin', pin);
     form.set('role', isAdmin ? 'admin' : 'student');
+    form.set('gender', newGender);
     if (photo) form.set('avatar', await shrinkImage(photo, 640));
     const res = await fetch('/api/admin/users', { method: 'POST', body: form });
     setCreating(false);
     if (res.ok) {
       setMsg({ ok: true, text: `Akun ${name} dibuat. PIN awalnya ${pin}.` });
-      setName(''); setPin(''); setIsAdmin(false); setPhoto(null);
+      setName(''); setPin(''); setIsAdmin(false); setNewGender(''); setPhoto(null);
       router.refresh();
     } else {
       setMsg({ ok: false, text: (await res.json().catch(() => ({}))).error ?? 'Gagal membuat akun' });
@@ -153,11 +155,16 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
           <input className="input tracking-[0.3em]" placeholder="PIN awal (4–8 angka)" inputMode="numeric" value={pin} onChange={(e) => setPin(digits(e.target.value))} required />
           <button type="button" className="btn btn-ghost !px-4" onClick={() => setPin(random())} aria-label="Acak PIN"><Dices size={18} /></button>
         </div>
+        <select className="input" value={newGender} onChange={(e) => setNewGender(e.target.value)} aria-label="Jenis kelamin" required={!isAdmin}>
+          <option value="">Jenis kelamin{isAdmin ? ' (opsional untuk admin)' : ''}</option>
+          <option value="L">Cowo (L)</option>
+          <option value="P">Cewe (P)</option>
+        </select>
         <label className="flex items-center gap-2 text-sm text-white/70">
           <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} className="h-4 w-4 accent-white" />
           Jadikan admin (dapat centang biru)
         </label>
-        <button className="btn btn-primary w-full" disabled={creating || !name.trim() || pin.length < 4}>{creating ? 'Membuat…' : 'Buat akun'}</button>
+        <button className="btn btn-primary w-full" disabled={creating || !name.trim() || pin.length < 4 || (!isAdmin && !newGender)}>{creating ? 'Membuat…' : 'Buat akun'}</button>
       </form>
 
       <ImportSiswa />
@@ -181,7 +188,7 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
               <Avatar user={u} size={42} />
               <div className="min-w-0 flex-1 leading-tight">
                 <UserName user={u} className="font-bold" />
-                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}{details[u.id]?.birthDate ? ` · lahir ${details[u.id].birthDate}` : u.role === 'student' ? ' · tanggal lahir belum diisi' : ''}</p>
+                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}{details[u.id]?.birthDate ? ` · lahir ${details[u.id].birthDate}` : u.role === 'student' ? ' · tanggal lahir belum diisi' : ''}{u.role === 'student' && !details[u.id]?.gender ? ' · L/P belum diisi' : ''}</p>
               </div>
               <button
                 className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"

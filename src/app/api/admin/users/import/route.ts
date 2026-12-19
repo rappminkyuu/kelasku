@@ -1,6 +1,7 @@
 import { bad, needAdmin, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
 import { ensureStudentColumns, matchAccount, parseRoster, type AccountRef } from '@/lib/siswa';
+import { syncHangouts } from '@/lib/tongkrongan';
 
 // Admin: tempel tabel data siswa, cocokkan ke akun yang sudah ada, isi tanggal lahir dkk sekaligus.
 // dryRun = true hanya memeriksa (tidak menyimpan apa pun).
@@ -13,7 +14,7 @@ export async function POST(req: Request) {
 
   await ensureStudentColumns();
   const { rows, bad: badLines } = parseRoster(text);
-  const accounts = (await sql`select id, name, nisn from users where role = 'student'`) as unknown as AccountRef[];
+  const accounts = (await sql`select id, name, nisn from users`) as unknown as AccountRef[];
 
   const matched: { id: string; name: string; account: string }[] = [];
   const unmatched: string[] = [];
@@ -40,5 +41,6 @@ export async function POST(req: Request) {
       }
     });
   }
+  if (body?.dryRun !== true && updates.length) await syncHangouts(true).catch(() => {});
   return ok({ dryRun: body?.dryRun === true, total: rows.length, matched, unmatched, ambiguous, badLines });
 }

@@ -1,0 +1,413 @@
+diff --git a/src/app/api/admin/users/[id]/route.ts b/src/app/api/admin/users/[id]/route.ts
+index db7e73e..bd96f84 100644
+--- a/src/app/api/admin/users/[id]/route.ts
++++ b/src/app/api/admin/users/[id]/route.ts
+@@ -4,6 +4,7 @@ import { removeUpload } from '@/lib/files';
+ import { deleteUser } from '@/lib/mutations';
+ import { hashPin, validPin } from '@/lib/pin';
+ import { ensureStudentColumns, validDate } from '@/lib/siswa';
++import { syncHangouts } from '@/lib/tongkrongan';
+ import { USERNAME_RULE, cleanUsername, usernameTaken } from '@/lib/username';
+ 
+ // Admin: ganti nama (usn) dan/atau reset PIN akun mana pun, termasuk sesama admin
+@@ -34,6 +35,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
+       nis = ${pick('nis', (v) => text(v, 20), cur.nis)},
+       nisn = ${pick('nisn', (v) => text(v, 20), cur.nisn)}
+       where id = ${params.id}`;
++    if (body.gender !== undefined) await syncHangouts(true).catch(() => {});
+   }
+ 
+   if (hasName) {
+diff --git a/src/app/api/admin/users/import/route.ts b/src/app/api/admin/users/import/route.ts
+index 8fc4d76..8019feb 100644
+--- a/src/app/api/admin/users/import/route.ts
++++ b/src/app/api/admin/users/import/route.ts
+@@ -1,6 +1,7 @@
+ import { bad, needAdmin, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { ensureStudentColumns, matchAccount, parseRoster, type AccountRef } from '@/lib/siswa';
++import { syncHangouts } from '@/lib/tongkrongan';
+ 
+ // Admin: tempel tabel data siswa, cocokkan ke akun yang sudah ada, isi tanggal lahir dkk sekaligus.
+ // dryRun = true hanya memeriksa (tidak menyimpan apa pun).
+@@ -13,7 +14,7 @@ export async function POST(req: Request) {
+ 
+   await ensureStudentColumns();
+   const { rows, bad: badLines } = parseRoster(text);
+-  const accounts = (await sql`select id, name, nisn from users where role = 'student'`) as unknown as AccountRef[];
++  const accounts = (await sql`select id, name, nisn from users`) as unknown as AccountRef[];
+ 
+   const matched: { id: string; name: string; account: string }[] = [];
+   const unmatched: string[] = [];
+@@ -40,5 +41,6 @@ export async function POST(req: Request) {
+       }
+     });
+   }
++  if (body?.dryRun !== true && updates.length) await syncHangouts(true).catch(() => {});
+   return ok({ dryRun: body?.dryRun === true, total: rows.length, matched, unmatched, ambiguous, badLines });
+ }
+diff --git a/src/app/api/admin/users/route.ts b/src/app/api/admin/users/route.ts
+index aef30b1..f42968f 100644
+--- a/src/app/api/admin/users/route.ts
++++ b/src/app/api/admin/users/route.ts
+@@ -3,6 +3,8 @@ import { bad, needAdmin, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { isBlob, removeUpload, saveUpload } from '@/lib/files';
+ import { hashPin, validPin } from '@/lib/pin';
++import { ensureStudentColumns } from '@/lib/siswa';
++import { syncHangouts } from '@/lib/tongkrongan';
+ import { USERNAME_RULE, cleanUsername, freeUsername, usernameTaken } from '@/lib/username';
+ 
+ // Admin membuat akun: nama, PIN awal, dan (opsional) foto akun. Sampul sengaja tidak bisa diatur admin.
+@@ -14,7 +16,9 @@ export async function POST(req: Request) {
+   const pin = form.get('pin');
+   const role = form.get('role') === 'admin' ? 'admin' : 'student';
+   const file = form.get('avatar');
++  const gender = form.get('gender') === 'L' || form.get('gender') === 'P' ? (form.get('gender') as string) : null;
+   if (!name) return bad('Nama wajib diisi');
++  if (role === 'student' && !gender) return bad('Jenis kelamin (L/P) wajib diisi untuk siswa');
+   if (!validPin(pin)) return bad('PIN harus 4–8 angka');
+ 
+   const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()}`;
+@@ -31,6 +35,7 @@ export async function POST(req: Request) {
+     username = await freeUsername(name);
+   }
+ 
++  await ensureStudentColumns();
+   let avatar: string | null = null;
+   if (isBlob(file) && file.size > 0) {
+     try {
+@@ -41,11 +46,12 @@ export async function POST(req: Request) {
+   }
+ 
+   try {
+-    await sql`insert into users (id, role, name, username, bio, avatar, cover, pin_hash, created_at)
+-      values (${randomUUID()}, ${role}, ${name}, ${username}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
++    await sql`insert into users (id, role, name, username, bio, avatar, cover, pin_hash, created_at, gender)
++      values (${randomUUID()}, ${role}, ${name}, ${username}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()}, ${gender})`;
+   } catch {
+     await removeUpload(avatar);
+     return bad('Nama atau username sudah dipakai');
+   }
++  await syncHangouts(true).catch(() => {});
+   return ok();
+ }
+diff --git a/src/app/chat/page.tsx b/src/app/chat/page.tsx
+index 66fb221..1a0edb5 100644
+--- a/src/app/chat/page.tsx
++++ b/src/app/chat/page.tsx
+@@ -6,12 +6,14 @@ import { ChatList } from '@/components/ChatList';
+ import { Header } from '@/components/Header';
+ import { requireMe } from '@/lib/auth';
+ import { listChats } from '@/lib/social';
++import { syncHangouts } from '@/lib/tongkrongan';
+ 
+ export const dynamic = 'force-dynamic';
+ 
+ export default async function ChatPage() {
+   const me = await requireMe('/chat');
+   if (me.role === 'guest') redirect('/');
++  await syncHangouts().catch(() => {});
+   const chats = await listChats(me.id);
+   return (
+     <>
+diff --git a/src/app/tongkrongan/page.tsx b/src/app/tongkrongan/page.tsx
+new file mode 100644
+index 0000000..7567284
+--- /dev/null
++++ b/src/app/tongkrongan/page.tsx
+@@ -0,0 +1,59 @@
++import { Lock, MessageCircle } from 'lucide-react';
++import Link from 'next/link';
++import { redirect } from 'next/navigation';
++import { ChatTabs } from '@/components/ChatTabs';
++import { Header } from '@/components/Header';
++import { requireMe } from '@/lib/auth';
++import { getDetail } from '@/lib/siswa';
++import { listChats } from '@/lib/social';
++import { HANGOUTS, syncHangouts, type Gender } from '@/lib/tongkrongan';
++
++export const dynamic = 'force-dynamic';
++
++export default async function TongkronganPage() {
++  const me = await requireMe('/tongkrongan');
++  if (me.role === 'guest') redirect('/');
++  await syncHangouts();
++  const [{ gender }, chats] = await Promise.all([getDetail(me.id), listChats(me.id)]);
++
++  return (
++    <>
++      <Header title="Pesan" />
++      <ChatTabs active="tongkrongan" />
++      <div className="space-y-3 p-4">
++        <p className="px-1 text-sm text-white/55">
++          Ruang ngobrol khusus. Cowo hanya bisa masuk Tongkrongan Cowo, cewe hanya Tongkrongan Cewe.
++        </p>
++        {!gender && (
++          <p role="status" className="glass rounded-2xl px-4 py-3 text-sm text-yellow-300">
++            Jenis kelamin akunmu belum diisi admin, jadi kamu belum bisa masuk tongkrongan mana pun. Minta admin mengisinya.
++          </p>
++        )}
++        {(Object.keys(HANGOUTS) as Gender[]).map((g) => {
++          const h = HANGOUTS[g];
++          const mine = gender === g;
++          const chat = mine ? chats.find((c) => c.id === h.id) : null;
++          const body = (
++            <>
++              <span className={`grid h-14 w-14 shrink-0 place-items-center rounded-full ${mine ? 'bg-white text-black' : 'bg-white/10 text-white/50'}`}>
++                {mine ? <MessageCircle size={26} /> : <Lock size={24} />}
++              </span>
++              <span className="min-w-0 flex-1 leading-tight">
++                <b className="block text-lg">{h.name}</b>
++                <span className="block truncate text-sm text-white/55">
++                  {mine ? (chat ? `${chat.memberCount} anggota · ${chat.preview}` : 'Memuat…') : `Khusus ${h.label.toLowerCase()}`}
++                </span>
++              </span>
++              {chat && chat.unread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-white px-1.5 text-xs font-extrabold text-black">{chat.unread}</span>}
++            </>
++          );
++          return mine && chat ? (
++            <Link key={g} href={`/chat/${h.id}`} className="liquid flex items-center gap-4 rounded-3xl p-4 hover:bg-white/5">{body}</Link>
++          ) : (
++            <div key={g} aria-disabled="true" className="liquid flex items-center gap-4 rounded-3xl p-4 opacity-60">{body}</div>
++          );
++        })}
++      </div>
++    </>
++  );
++}
+diff --git a/src/components/AdminPanel.tsx b/src/components/AdminPanel.tsx
+index c859d6d..98b35af 100644
+--- a/src/components/AdminPanel.tsx
++++ b/src/components/AdminPanel.tsx
+@@ -18,6 +18,7 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
+   const [name, setName] = useState('');
+   const [pin, setPin] = useState('');
+   const [isAdmin, setIsAdmin] = useState(false);
++  const [newGender, setNewGender] = useState('');
+   const photoInput = useRef<HTMLInputElement>(null);
+   const [photo, setPhoto] = useState<File | null>(null);
+   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+@@ -66,12 +67,13 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
+     form.set('name', name);
+     form.set('pin', pin);
+     form.set('role', isAdmin ? 'admin' : 'student');
++    form.set('gender', newGender);
+     if (photo) form.set('avatar', await shrinkImage(photo, 640));
+     const res = await fetch('/api/admin/users', { method: 'POST', body: form });
+     setCreating(false);
+     if (res.ok) {
+       setMsg({ ok: true, text: `Akun ${name} dibuat. PIN awalnya ${pin}.` });
+-      setName(''); setPin(''); setIsAdmin(false); setPhoto(null);
++      setName(''); setPin(''); setIsAdmin(false); setNewGender(''); setPhoto(null);
+       router.refresh();
+     } else {
+       setMsg({ ok: false, text: (await res.json().catch(() => ({}))).error ?? 'Gagal membuat akun' });
+@@ -153,11 +155,16 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
+           <input className="input tracking-[0.3em]" placeholder="PIN awal (4–8 angka)" inputMode="numeric" value={pin} onChange={(e) => setPin(digits(e.target.value))} required />
+           <button type="button" className="btn btn-ghost !px-4" onClick={() => setPin(random())} aria-label="Acak PIN"><Dices size={18} /></button>
+         </div>
++        <select className="input" value={newGender} onChange={(e) => setNewGender(e.target.value)} aria-label="Jenis kelamin" required={!isAdmin}>
++          <option value="">Jenis kelamin{isAdmin ? ' (opsional untuk admin)' : ''}</option>
++          <option value="L">Cowo (L)</option>
++          <option value="P">Cewe (P)</option>
++        </select>
+         <label className="flex items-center gap-2 text-sm text-white/70">
+           <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} className="h-4 w-4 accent-white" />
+           Jadikan admin (dapat centang biru)
+         </label>
+-        <button className="btn btn-primary w-full" disabled={creating || !name.trim() || pin.length < 4}>{creating ? 'Membuat…' : 'Buat akun'}</button>
++        <button className="btn btn-primary w-full" disabled={creating || !name.trim() || pin.length < 4 || (!isAdmin && !newGender)}>{creating ? 'Membuat…' : 'Buat akun'}</button>
+       </form>
+ 
+       <ImportSiswa />
+@@ -181,7 +188,7 @@ export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[
+               <Avatar user={u} size={42} />
+               <div className="min-w-0 flex-1 leading-tight">
+                 <UserName user={u} className="font-bold" />
+-                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}{details[u.id]?.birthDate ? ` · lahir ${details[u.id].birthDate}` : u.role === 'student' ? ' · tanggal lahir belum diisi' : ''}</p>
++                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}{details[u.id]?.birthDate ? ` · lahir ${details[u.id].birthDate}` : u.role === 'student' ? ' · tanggal lahir belum diisi' : ''}{u.role === 'student' && !details[u.id]?.gender ? ' · L/P belum diisi' : ''}</p>
+               </div>
+               <button
+                 className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
+diff --git a/src/components/ChatTabs.tsx b/src/components/ChatTabs.tsx
+index 8b46670..5b869f1 100644
+--- a/src/components/ChatTabs.tsx
++++ b/src/components/ChatTabs.tsx
+@@ -1,7 +1,7 @@
+ import Link from 'next/link';
+ 
+-/** Pindah antara Obrolan dan Saluran. */
+-export function ChatTabs({ active }: { active: 'chat' | 'saluran' }) {
++/** Pindah antara Obrolan, Saluran, dan Tongkrongan. */
++export function ChatTabs({ active }: { active: 'chat' | 'saluran' | 'tongkrongan' }) {
+   const tab = (href: string, label: string, on: boolean) => (
+     <Link
+       href={href}
+@@ -18,6 +18,7 @@ export function ChatTabs({ active }: { active: 'chat' | 'saluran' }) {
+     <nav aria-label="Pesan dan saluran" className="sticky top-14 z-20 flex border-b border-white/10 bg-black/60 backdrop-blur-xl">
+       {tab('/chat', 'Obrolan', active === 'chat')}
+       {tab('/saluran', 'Saluran', active === 'saluran')}
++      {tab('/tongkrongan', 'Tongkrongan', active === 'tongkrongan')}
+     </nav>
+   );
+ }
+diff --git a/src/components/GroupInfo.tsx b/src/components/GroupInfo.tsx
+index 15f05d5..03af6a7 100644
+--- a/src/components/GroupInfo.tsx
++++ b/src/components/GroupInfo.tsx
+@@ -14,7 +14,7 @@ import { UserName } from './UserName';
+ export function GroupInfo({
+   chat, meId, onClose, onChanged, onLeft,
+ }: { chat: ChatInfo; meId: string; onClose: () => void; onChanged: () => void; onLeft: () => void }) {
+-  const owner = chat.creatorId === meId;
++  const owner = chat.creatorId === meId && !chat.locked;
+   const [name, setName] = useState(chat.title);
+   const [editing, setEditing] = useState(false);
+   const [adding, setAdding] = useState(false);
+@@ -90,9 +90,11 @@ export function GroupInfo({
+ 
+           <div className="mt-5 flex items-center justify-between">
+             <h4 className="text-sm font-bold text-white/60">Anggota</h4>
+-            <button onClick={() => { setAdding((a) => !a); setPicked([]); }} className="flex items-center gap-1.5 text-sm font-bold hover:underline">
+-              <UserPlus size={15} /> {adding ? 'Batal' : 'Tambah'}
+-            </button>
++            {!chat.locked && (
++              <button onClick={() => { setAdding((a) => !a); setPicked([]); }} className="flex items-center gap-1.5 text-sm font-bold hover:underline">
++                <UserPlus size={15} /> {adding ? 'Batal' : 'Tambah'}
++              </button>
++            )}
+           </div>
+ 
+           {adding && (
+@@ -152,13 +154,15 @@ export function GroupInfo({
+             ))}
+           </ul>
+ 
+-          <button
++          {chat.locked
++            ? <p className="mt-4 text-center text-sm text-white/45">Anggota tongkrongan diatur otomatis dari jenis kelamin akun.</p>
++            : <button
+             disabled={busy}
+             onClick={async () => { if ((await confirmBox('Keluar dari grup ini?')) && (await act({ op: 'leave' }))) onLeft(); }}
+             className="btn btn-danger mt-4 w-full"
+           >
+             <LogOut size={16} /> Keluar dari grup
+-          </button>
++          </button>}
+         </div>
+       </div>
+     </div>
+diff --git a/src/lib/social.ts b/src/lib/social.ts
+index 9c0b69a..a0b32e5 100644
+--- a/src/lib/social.ts
++++ b/src/lib/social.ts
+@@ -3,6 +3,7 @@ import { sql } from './db';
+ import { removeUpload } from './files';
+ import { GONE, rowMedia, rowUser, userCols } from './queries';
+ import type { Media, PublicUser } from './types';
++import { ensureHangoutColumn } from './tongkrongan';
+ 
+ /* eslint-disable @typescript-eslint/no-explicit-any */
+ type Row = Record<string, any>;
+@@ -104,6 +105,8 @@ export interface ChatInfo {
+   members: PublicUser[];
+   /** Lawan bicara pada pesan pribadi. */
+   other: PublicUser | null;
++  /** Ruang tongkrongan: anggota diatur otomatis dari jenis kelamin, tidak bisa diubah manual. */
++  locked: boolean;
+ }
+ export interface Presence {
+   /** Status lawan bicara (null di grup). */
+@@ -174,6 +177,7 @@ function chatInfo(chat: Row, members: PublicUser[], meId: string): ChatInfo {
+     creatorId: chat.creatorId,
+     members,
+     other,
++    locked: !!chat.hangout,
+   };
+ }
+ 
+@@ -242,8 +246,9 @@ export async function unreadTotal(meId: string) {
+  * pesan dengan waktu sama ikut dikirim lagi (klien membuang duplikat lewat id).
+  */
+ export async function getChat(meId: string, chatId: string, after = 0) {
++  await ensureHangoutColumn();
+   const [chat] = await sql<Row[]>`
+-    select c.id, c.kind, c.name, c.avatar, c.creator_id, cm.joined_at
++    select c.id, c.kind, c.name, c.avatar, c.creator_id, c.hangout, cm.joined_at
+     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
+     where c.id = ${chatId}`;
+   if (!chat) return null;
+@@ -425,12 +430,14 @@ type GroupResult = { ok: true; error?: undefined; status?: undefined } | { error
+ 
+ /** Aturan: siapa pun boleh menambah & keluar; hanya pembuat grup yang boleh mengganti nama / mengeluarkan orang. */
+ export async function editGroup(meId: string, chatId: string, action: GroupOp): Promise<GroupResult> {
++  await ensureHangoutColumn();
+   const orphanFiles: string[] = [];
+   const result = await sql.begin(async (tx): Promise<GroupResult> => {
+     const [chat] = await tx<Row[]>`
+-      select c.id, c.creator_id, c.avatar from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
++      select c.id, c.creator_id, c.avatar, c.hangout from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
+       where c.id = ${chatId} and c.kind = 'group' for update of c`;
+     if (!chat) return { error: 'Grup tidak ditemukan', status: 404 };
++    if (chat.hangout) return { error: 'Anggota tongkrongan diatur otomatis dari jenis kelamin', status: 403 };
+     const isOwner = chat.creatorId === meId;
+     const [{ name: me }] = await tx<Row[]>`select name from users where id = ${meId}`;
+     const nameOf = async (id: string) => (await tx<Row[]>`select name from users where id = ${id}`)[0]?.name ?? GONE.name;
+diff --git a/src/lib/tongkrongan.ts b/src/lib/tongkrongan.ts
+new file mode 100644
+index 0000000..b770711
+--- /dev/null
++++ b/src/lib/tongkrongan.ts
+@@ -0,0 +1,40 @@
++import { sql } from './db';
++import { ensureStudentColumns } from './siswa';
++
++/** Dua ruang tongkrongan tetap. Anggotanya ditentukan otomatis dari jenis kelamin akun (diisi admin). */
++export const HANGOUTS = {
++  L: { id: 'tongkrongan-cowo', name: 'Tongkrongan Cowo', label: 'Cowo' },
++  P: { id: 'tongkrongan-cewe', name: 'Tongkrongan Cewe', label: 'Cewe' },
++} as const;
++export type Gender = keyof typeof HANGOUTS;
++
++let ready: Promise<void> | null = null;
++export function ensureHangoutColumn(): Promise<void> {
++  return (ready ??= (async () => {
++    await sql`alter table chats add column if not exists hangout text`;
++  })().catch((e) => { ready = null; throw e; }));
++}
++
++let lastSync = 0;
++/**
++ * Menyamakan anggota tongkrongan dengan jenis kelamin akun:
++ * yang tidak cocok dikeluarkan, yang cocok dimasukkan. Dijalankan paling sering tiap 20 detik kecuali force.
++ */
++export async function syncHangouts(force = false): Promise<void> {
++  const now = Date.now();
++  if (!force && now - lastSync < 20_000) return;
++  lastSync = now;
++  await Promise.all([ensureStudentColumns(), ensureHangoutColumn()]);
++  const [creator] = await sql`select id from users order by (role = 'admin') desc, created_at limit 1`;
++  if (!creator) return;
++  for (const [g, h] of Object.entries(HANGOUTS)) {
++    await sql`insert into chats (id, kind, name, creator_id, created_at, updated_at, hangout)
++      values (${h.id}, 'group', ${h.name}, ${creator.id}, ${now}, ${now}, ${g})
++      on conflict (id) do update set hangout = excluded.hangout, name = excluded.name`;
++  }
++  await sql`delete from chat_members cm using chats c, users u
++    where cm.chat_id = c.id and c.hangout is not null and u.id = cm.user_id and u.gender is distinct from c.hangout`;
++  await sql`insert into chat_members (chat_id, user_id, joined_at, read_at)
++    select c.id, u.id, 0, ${now} from chats c join users u on u.gender = c.hangout where c.hangout is not null
++    on conflict do nothing`;
++}
+diff --git a/supabase/schema.sql b/supabase/schema.sql
+index c047ecb..5e1d84f 100644
+--- a/supabase/schema.sql
++++ b/supabase/schema.sql
+@@ -306,3 +306,6 @@ alter table users add column if not exists birth_place text;
+ alter table users add column if not exists gender text;
+ alter table users add column if not exists nis text;
+ alter table users add column if not exists nisn text;
++
++-- Tongkrongan cowo/cewe: grup tetap, anggotanya otomatis dari users.gender. Aplikasi juga menambahkannya otomatis.
++alter table chats add column if not exists hangout text;

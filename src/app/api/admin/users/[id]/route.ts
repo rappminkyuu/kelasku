@@ -4,6 +4,7 @@ import { removeUpload } from '@/lib/files';
 import { deleteUser } from '@/lib/mutations';
 import { hashPin, validPin } from '@/lib/pin';
 import { ensureStudentColumns, validDate } from '@/lib/siswa';
+import { syncHangouts } from '@/lib/tongkrongan';
 import { USERNAME_RULE, cleanUsername, usernameTaken } from '@/lib/username';
 
 // Admin: ganti nama (usn) dan/atau reset PIN akun mana pun, termasuk sesama admin
@@ -34,6 +35,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       nis = ${pick('nis', (v) => text(v, 20), cur.nis)},
       nisn = ${pick('nisn', (v) => text(v, 20), cur.nisn)}
       where id = ${params.id}`;
+    if (body.gender !== undefined) await syncHangouts(true).catch(() => {});
   }
 
   if (hasName) {

@@ -6,12 +6,14 @@ import { ChatList } from '@/components/ChatList';
 import { Header } from '@/components/Header';
 import { requireMe } from '@/lib/auth';
 import { listChats } from '@/lib/social';
+import { syncHangouts } from '@/lib/tongkrongan';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ChatPage() {
   const me = await requireMe('/chat');
   if (me.role === 'guest') redirect('/');
+  await syncHangouts().catch(() => {});
   const chats = await listChats(me.id);
   return (
     <>

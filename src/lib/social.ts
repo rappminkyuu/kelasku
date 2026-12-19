@@ -3,6 +3,7 @@ import { sql } from './db';
 import { removeUpload } from './files';
 import { GONE, rowMedia, rowUser, userCols } from './queries';
 import type { Media, PublicUser } from './types';
+import { ensureHangoutColumn } from './tongkrongan';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -104,6 +105,8 @@ export interface ChatInfo {
   members: PublicUser[];
   /** Lawan bicara pada pesan pribadi. */
   other: PublicUser | null;
+  /** Ruang tongkrongan: anggota diatur otomatis dari jenis kelamin, tidak bisa diubah manual. */
+  locked: boolean;
 }
 export interface Presence {
   /** Status lawan bicara (null di grup). */
@@ -174,6 +177,7 @@ function chatInfo(chat: Row, members: PublicUser[], meId: string): ChatInfo {
     creatorId: chat.creatorId,
     members,
     other,
+    locked: !!chat.hangout,
   };
 }
 
@@ -242,8 +246,9 @@ export async function unreadTotal(meId: string) {
  * pesan dengan waktu sama ikut dikirim lagi (klien membuang duplikat lewat id).
  */
 export async function getChat(meId: string, chatId: string, after = 0) {
+  await ensureHangoutColumn();
   const [chat] = await sql<Row[]>`
-    select c.id, c.kind, c.name, c.avatar, c.creator_id, cm.joined_at
+    select c.id, c.kind, c.name, c.avatar, c.creator_id, c.hangout, cm.joined_at
     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
     where c.id = ${chatId}`;
   if (!chat) return null;
@@ -425,12 +430,14 @@ type GroupResult = { ok: true; error?: undefined; status?: undefined } | { error
 
 /** Aturan: siapa pun boleh menambah & keluar; hanya pembuat grup yang boleh mengganti nama / mengeluarkan orang. */
 export async function editGroup(meId: string, chatId: string, action: GroupOp): Promise<GroupResult> {
+  await ensureHangoutColumn();
   const orphanFiles: string[] = [];
   const result = await sql.begin(async (tx): Promise<GroupResult> => {
     const [chat] = await tx<Row[]>`
-      select c.id, c.creator_id, c.avatar from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
+      select c.id, c.creator_id, c.avatar, c.hangout from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
       where c.id = ${chatId} and c.kind = 'group' for update of c`;
     if (!chat) return { error: 'Grup tidak ditemukan', status: 404 };
+    if (chat.hangout) return { error: 'Anggota tongkrongan diatur otomatis dari jenis kelamin', status: 403 };
     const isOwner = chat.creatorId === meId;
     const [{ name: me }] = await tx<Row[]>`select name from users where id = ${meId}`;
     const nameOf = async (id: string) => (await tx<Row[]>`select name from users where id = ${id}`)[0]?.name ?? GONE.name;

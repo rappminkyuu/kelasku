@@ -3,6 +3,8 @@ import { bad, needAdmin, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
 import { isBlob, removeUpload, saveUpload } from '@/lib/files';
 import { hashPin, validPin } from '@/lib/pin';
+import { ensureStudentColumns } from '@/lib/siswa';
+import { syncHangouts } from '@/lib/tongkrongan';
 import { USERNAME_RULE, cleanUsername, freeUsername, usernameTaken } from '@/lib/username';
 
 // Admin membuat akun: nama, PIN awal, dan (opsional) foto akun. Sampul sengaja tidak bisa diatur admin.
@@ -14,7 +16,9 @@ export async function POST(req: Request) {
   const pin = form.get('pin');
   const role = form.get('role') === 'admin' ? 'admin' : 'student';
   const file = form.get('avatar');
+  const gender = form.get('gender') === 'L' || form.get('gender') === 'P' ? (form.get('gender') as string) : null;
   if (!name) return bad('Nama wajib diisi');
+  if (role === 'student' && !gender) return bad('Jenis kelamin (L/P) wajib diisi untuk siswa');
   if (!validPin(pin)) return bad('PIN harus 4–8 angka');
 
   const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()}`;
@@ -31,6 +35,7 @@ export async function POST(req: Request) {
     username = await freeUsername(name);
   }
 
+  await ensureStudentColumns();
   let avatar: string | null = null;
   if (isBlob(file) && file.size > 0) {
     try {
@@ -41,11 +46,12 @@ export async function POST(req: Request) {
   }
 
   try {
-    await sql`insert into users (id, role, name, username, bio, avatar, cover, pin_hash, created_at)
-      values (${randomUUID()}, ${role}, ${name}, ${username}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
+    await sql`insert into users (id, role, name, username, bio, avatar, cover, pin_hash, created_at, gender)
+      values (${randomUUID()}, ${role}, ${name}, ${username}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()}, ${gender})`;
   } catch {
     await removeUpload(avatar);
     return bad('Nama atau username sudah dipakai');
   }
+  await syncHangouts(true).catch(() => {});
   return ok();
 }

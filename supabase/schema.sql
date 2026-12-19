@@ -306,3 +306,6 @@ alter table users add column if not exists birth_place text;
 alter table users add column if not exists gender text;
 alter table users add column if not exists nis text;
 alter table users add column if not exists nisn text;
+
+-- Tongkrongan cowo/cewe: grup tetap, anggotanya otomatis dari users.gender. Aplikasi juga menambahkannya otomatis.
+alter table chats add column if not exists hangout text;

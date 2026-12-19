@@ -14,7 +14,7 @@ import { UserName } from './UserName';
 export function GroupInfo({
   chat, meId, onClose, onChanged, onLeft,
 }: { chat: ChatInfo; meId: string; onClose: () => void; onChanged: () => void; onLeft: () => void }) {
-  const owner = chat.creatorId === meId;
+  const owner = chat.creatorId === meId && !chat.locked;
   const [name, setName] = useState(chat.title);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -90,9 +90,11 @@ export function GroupInfo({
 
           <div className="mt-5 flex items-center justify-between">
             <h4 className="text-sm font-bold text-white/60">Anggota</h4>
-            <button onClick={() => { setAdding((a) => !a); setPicked([]); }} className="flex items-center gap-1.5 text-sm font-bold hover:underline">
-              <UserPlus size={15} /> {adding ? 'Batal' : 'Tambah'}
-            </button>
+            {!chat.locked && (
+              <button onClick={() => { setAdding((a) => !a); setPicked([]); }} className="flex items-center gap-1.5 text-sm font-bold hover:underline">
+                <UserPlus size={15} /> {adding ? 'Batal' : 'Tambah'}
+              </button>
+            )}
           </div>
 
           {adding && (
@@ -152,13 +154,15 @@ export function GroupInfo({
             ))}
           </ul>
 
-          <button
+          {chat.locked
+            ? <p className="mt-4 text-center text-sm text-white/45">Anggota tongkrongan diatur otomatis dari jenis kelamin akun.</p>
+            : <button
             disabled={busy}
             onClick={async () => { if ((await confirmBox('Keluar dari grup ini?')) && (await act({ op: 'leave' }))) onLeft(); }}
             className="btn btn-danger mt-4 w-full"
           >
             <LogOut size={16} /> Keluar dari grup
-          </button>
+          </button>}
         </div>
       </div>
     </div>
