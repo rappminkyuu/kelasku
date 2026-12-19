@@ -87,6 +87,7 @@ export function LoginForm({ next = '/' }: { next?: string }) {
       {mode && !picked && (
         <section>
           <h2 className="mb-3 text-xl font-extrabold">{mode === 'student' ? 'Pilih namamu' : 'Pilih akun admin'}</h2>
+          {mode === 'student' && <PinInfo className="mb-3" />}
           {mode === 'student' && (
             <input className="input mb-3" placeholder="Cari nama" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari nama" />
           )}
@@ -113,6 +114,7 @@ export function LoginForm({ next = '/' }: { next?: string }) {
           <Avatar user={picked} size={72} />
           <p className="mt-3 text-xl font-extrabold"><UserName user={picked} badge={20} /></p>
           <p className="mb-5 mt-1 text-sm text-white/55">Masukkan PIN-mu</p>
+          {picked.role === 'student' && <PinInfo compact className="mb-5 w-full text-left" />}
           <input
             className="input !py-4 text-center text-3xl tracking-[0.5em]"
             type="password"
@@ -144,5 +146,18 @@ function Row({ Icon, title, hint, onClick }: { Icon: LucideIcon; title: string; 
       </span>
       <ChevronRight size={18} className="shrink-0 text-white/30" />
     </button>
+  );
+}
+
+/** Info PIN untuk siswa: PIN awal = bulan + tanggal lahir (MMDD). */
+function PinInfo({ compact = false, className = '' }: { compact?: boolean; className?: string }) {
+  return (
+    <div className={`glass rounded-2xl px-4 py-3 text-sm leading-relaxed text-white/75 ${className}`}>
+      <p>
+        <span className="font-bold text-white">PIN kalian adalah bulan lahir dan tanggal lahir kalian</span>
+        {' '}(format <span className="font-bold text-white">BBTT</span>). Contoh: lahir 9 September → <span className="font-bold text-white">0909</span>, lahir 31 Desember → <span className="font-bold text-white">1231</span>.
+      </p>
+      {!compact && <p className="mt-1.5 text-white/55">Kalian dapat menggantinya di pengaturan profil setelah masuk.</p>}
+    </div>
   );
 }
