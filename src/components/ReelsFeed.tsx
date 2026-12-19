@@ -74,7 +74,6 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
   const [copied, setCopied] = useState(false);
 
   const media = post.media!;
-  const portrait = !media.w || !media.h || media.h >= media.w;
   const canFollow = me.role !== 'guest' && post.author.id !== me.id && post.author.id !== 'gone';
 
   // Reel yang sedang di layar = yang diputar.
@@ -192,7 +191,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
             const v = e.currentTarget;
             if (bar.current && v.duration) bar.current.style.transform = `scaleX(${v.currentTime / v.duration})`;
           }}
-          className={`absolute inset-0 h-full w-full ${portrait ? 'object-cover' : 'object-contain'}`}
+          className="absolute inset-0 h-full w-full bg-black object-contain"
         />
       )}
 
