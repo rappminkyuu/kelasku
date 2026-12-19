@@ -21,7 +21,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   const [count, setCount] = useState(post.likeCount);
   const [copied, setCopied] = useState(false);
   const isRandomPicture = post.space === 'random';
-  const handle = isRandomPicture ? '@secret_someone' : handleOf(post.author.name);
+  const handle = isRandomPicture ? '@secret_someone' : handleOf(post.author);
   const href = isRandomPicture || post.author.id === 'gone' ? null : `/u/${post.author.id}`;
   const icon = detail ? 22 : 18;
 

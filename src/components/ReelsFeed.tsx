@@ -233,7 +233,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
             {href ? <Link href={href} aria-label={`Profil ${post.author.name}`}><Avatar user={post.author} size={38} /></Link> : <Avatar user={post.author} size={38} />}
             <div className="min-w-0 leading-tight">
               {href ? <Link href={href} className="block truncate hover:underline">{name}</Link> : name}
-              <p className="truncate text-[12px] text-white/70"><span>{handleOf(post.author.name)}</span> · <span suppressHydrationWarning>{timeAgo(post.createdAt)}</span></p>
+              <p className="truncate text-[12px] text-white/70"><span>{handleOf(post.author)}</span> · <span suppressHydrationWarning>{timeAgo(post.createdAt)}</span></p>
             </div>
             {canFollow && !followed && <FollowButton userId={post.author.id} following={false} size="sm" />}
           </div>

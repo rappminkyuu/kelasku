@@ -33,7 +33,7 @@ export default async function PostPage({ params }: { params: { id: string } }) {
     <>
       <Header title="Postingan" back />
       <PostCard post={data.post} detail />
-      <CommentForm postId={data.post.id} me={me} replyTo={handleOf(data.post.author.name)} />
+      <CommentForm postId={data.post.id} me={me} replyTo={handleOf(data.post.author)} />
       {roots.length === 0 && (
         <p className="px-6 py-12 text-center text-white/50">Belum ada balasan. Jadilah yang pertama.</p>
       )}

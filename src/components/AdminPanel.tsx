@@ -24,6 +24,7 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
   const [editing, setEditing] = useState<string | null>(null);
   const [resetPin, setResetPin] = useState('');
   const [newName, setNewName] = useState('');
+  const [newUsername, setNewUsername] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (!photo) return setPhotoUrl(null);
@@ -77,6 +78,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
   async function rename(u: PublicUser) {
     const done = await call(`/api/admin/users/${u.id}`, 'PATCH', { name: newName }, `Nama ${u.name} diganti jadi ${newName.trim()}.`);
     if (done) { setEditing(null); setNewName(''); }
+  }
+
+  async function changeUsername(u: PublicUser) {
+    const done = await call(`/api/admin/users/${u.id}`, 'PATCH', { username: newUsername }, `Username ${u.name} diganti jadi @${newUsername.trim().replace(/^@/, '').toLowerCase()}.`);
+    if (done) { setEditing(null); setNewUsername(''); }
   }
 
   async function remove(u: PublicUser) {
@@ -151,11 +157,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
               <Avatar user={u} size={42} />
               <div className="min-w-0 flex-1 leading-tight">
                 <UserName user={u} className="font-bold" />
-                <p className="truncate text-sm text-white/50">{handleOf(u.name)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}</p>
+                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}</p>
               </div>
               <button
                 className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
-                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); }}
+                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); setNewUsername(u.username ?? ''); }}
                 aria-label={`Ubah nama / reset PIN ${u.name}`}
                 aria-expanded={editing === u.id}
               >
@@ -172,6 +178,10 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
               <div className="flex gap-2">
                 <input className="input" placeholder="Nama baru" maxLength={40} value={newName} onChange={(e) => setNewName(e.target.value)} />
                 <button className="btn btn-primary" disabled={!newName.trim() || newName.trim() === u.name} onClick={() => rename(u)}>Ganti</button>
+              </div>
+              <div className="flex gap-2">
+                <input className="input" placeholder="Username baru" maxLength={20} autoCapitalize="none" value={newUsername} onChange={(e) => setNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.@]/g, ''))} />
+                <button className="btn btn-primary" disabled={newUsername.replace(/^@/, '').length < 3 || newUsername.replace(/^@/, '') === (u.username ?? '')} onClick={() => changeUsername(u)}>Ganti</button>
               </div>
               <div className="flex gap-2">
                 <input className="input tracking-[0.3em]" placeholder="PIN baru" inputMode="numeric" value={resetPin} onChange={(e) => setResetPin(digits(e.target.value))} autoFocus />

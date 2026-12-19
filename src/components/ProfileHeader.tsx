@@ -24,7 +24,7 @@ export function ProfileHeader({
           <AvatarZoom user={user} size={96} />
         </div>
         <h2 className="mt-3 max-w-full text-xl font-extrabold leading-tight"><UserName user={user} badge={22} className="justify-center" /></h2>
-        <p className="text-[15px] text-white/50">{handleOf(user.name)}</p>
+        <p className="text-[15px] text-white/50">{handleOf(user)}</p>
         <ProfileSocial userId={user.id} stats={stats} own={own} canInteract={canInteract} />
         {user.bio && <p className="mt-4 max-w-sm whitespace-pre-wrap text-[15px]">{user.bio}</p>}
       </div>

@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import { removeUpload } from '@/lib/files';
 import { deleteUser } from '@/lib/mutations';
 import { hashPin, validPin } from '@/lib/pin';
+import { USERNAME_RULE, cleanUsername, usernameTaken } from '@/lib/username';
 
 // Admin: ganti nama (usn) dan/atau reset PIN akun mana pun, termasuk sesama admin
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -12,7 +13,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   const hasName = typeof body.name === 'string';
   const hasPin = body.pin !== undefined;
-  if (!hasName && !hasPin) return bad('Tidak ada yang diubah');
+  const hasUsername = typeof body.username === 'string';
+  if (!hasName && !hasPin && !hasUsername) return bad('Tidak ada yang diubah');
 
   if (hasName) {
     const name = body.name.trim().slice(0, 40);
@@ -24,6 +26,18 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       if (!done.length) return bad('Akun tidak ditemukan', 404);
     } catch {
       return bad('Nama itu sudah dipakai');
+    }
+  }
+
+  if (hasUsername) {
+    const username = cleanUsername(body.username);
+    if (!username) return bad(USERNAME_RULE);
+    if (await usernameTaken(username, params.id)) return bad('Username itu sudah dipakai');
+    try {
+      const done = await sql`update users set username = ${username} where id = ${params.id} returning 1`;
+      if (!done.length) return bad('Akun tidak ditemukan', 404);
+    } catch {
+      return bad('Username itu sudah dipakai');
     }
   }
 

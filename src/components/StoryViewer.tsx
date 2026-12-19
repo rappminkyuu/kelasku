@@ -259,7 +259,7 @@ export function StoryViewer({
               ? <span className="rounded-full bg-black/40 px-3.5 py-1.5 text-[13px] font-bold backdrop-blur">Story dari akun yang dihapus</span>
               : (
                 <Link href={`/u/${s.reshareFrom.id}`} className="flex items-center gap-2 rounded-full bg-black/40 py-1 pl-1 pr-3.5 text-[13px] font-bold backdrop-blur hover:bg-black/55">
-                  <Avatar user={s.reshareFrom} size={24} /> Story dari {handleOf(s.reshareFrom.name)}
+                  <Avatar user={s.reshareFrom} size={24} /> Story dari {handleOf(s.reshareFrom)}
                 </Link>
               )}
           </div>
@@ -270,7 +270,7 @@ export function StoryViewer({
         {s.mentions.length > 0 && !card && (
           <div className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 ${isOwner && s.mentionsHidden ? 'opacity-50' : ''}`}>
             {s.mentions.map((m) => (
-              <Link key={m.id} href={`/u/${m.id}`} className="rounded-lg bg-white px-2.5 py-1 text-[14px] font-extrabold text-black shadow-lg transition active:scale-95">{handleOf(m.name)}</Link>
+              <Link key={m.id} href={`/u/${m.id}`} className="rounded-lg bg-white px-2.5 py-1 text-[14px] font-extrabold text-black shadow-lg transition active:scale-95">{handleOf(m)}</Link>
             ))}
             {isOwner && s.mentionsHidden && <span className="text-[12px] font-semibold text-white/80">disembunyikan dari orang lain</span>}
           </div>
@@ -340,7 +340,7 @@ export function StoryViewer({
                   <Avatar user={m} size={40} />
                   <div className="min-w-0 flex-1 leading-tight">
                     <UserName user={m} className="font-bold" />
-                    <p className="truncate text-[12px] text-white/45">{handleOf(m.name)}</p>
+                    <p className="truncate text-[12px] text-white/45">{handleOf(m)}</p>
                   </div>
                   <button onClick={() => void dropMention(m.id)} className="rounded-full border border-white/20 px-3 py-1.5 text-[13px] font-bold hover:bg-white/10">Hapus</button>
                 </li>

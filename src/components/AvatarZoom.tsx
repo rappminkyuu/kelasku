@@ -133,7 +133,7 @@ function Lightbox({ user, source, onClosed }: { user: U; source: RefObject<HTMLB
         style={{ top: `calc(50% + ${S / 2 - 24 + 28}px)` }}
       >
         <p className="text-xl font-extrabold"><UserName user={user} badge={20} className="justify-center" /></p>
-        <p className="text-[15px] text-white/55">{handleOf(user.name)}</p>
+        <p className="text-[15px] text-white/55">{handleOf(user)}</p>
       </div>
     </div>,
     document.body,

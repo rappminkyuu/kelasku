@@ -21,7 +21,9 @@ export interface PublicUser {
   bio: string;
   avatar: string | null;
   cover: string | null;
+  /** Username unik (huruf kecil), terpisah dari nama tampilan. Null = belum diatur, tampil turunan dari nama. */
+  username?: string | null;
 }
-export const toPublic = (u: Pick<User, 'id' | 'role' | 'name' | 'bio' | 'avatar' | 'cover'>): PublicUser => ({
-  id: u.id, role: u.role, name: u.name, bio: u.bio, avatar: u.avatar, cover: u.cover ?? null,
+export const toPublic = (u: Pick<User, 'id' | 'role' | 'name' | 'bio' | 'avatar' | 'cover'> & { username?: string | null }): PublicUser => ({
+  id: u.id, role: u.role, name: u.name, bio: u.bio, avatar: u.avatar, cover: u.cover ?? null, username: u.username ?? null,
 });

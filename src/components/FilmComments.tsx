@@ -76,7 +76,7 @@ export function FilmComments({ filmId, me, comments }: { filmId: string; me: Pub
                 {href
                   ? <Link href={href} className="min-w-0 max-w-[55%] font-bold hover:underline"><UserName user={c.author} /></Link>
                   : <UserName user={c.author} className="max-w-[55%] font-bold" />}
-                <span className="min-w-0 truncate text-white/50">{handleOf(c.author.name)}</span>
+                <span className="min-w-0 truncate text-white/50">{handleOf(c.author)}</span>
                 <span className="text-white/50">·</span>
                 <span className="shrink-0 text-white/50" suppressHydrationWarning>{timeAgo(c.createdAt)}</span>
                 {c.canDelete && <MoreMenu onDelete={() => remove(c.id)} label="Hapus komentar" />}

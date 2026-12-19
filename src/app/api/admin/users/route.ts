@@ -3,6 +3,7 @@ import { bad, needAdmin, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
 import { isBlob, removeUpload, saveUpload } from '@/lib/files';
 import { hashPin, validPin } from '@/lib/pin';
+import { USERNAME_RULE, cleanUsername, freeUsername, usernameTaken } from '@/lib/username';
 
 // Admin membuat akun: nama, PIN awal, dan (opsional) foto akun. Sampul sengaja tidak bisa diatur admin.
 export async function POST(req: Request) {
@@ -19,6 +20,17 @@ export async function POST(req: Request) {
   const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()}`;
   if (dup) return bad('Nama itu sudah dipakai');
 
+  const rawUsername = String(form.get('username') ?? '').trim();
+  let username: string;
+  if (rawUsername) {
+    const u = cleanUsername(rawUsername);
+    if (!u) return bad(USERNAME_RULE);
+    if (await usernameTaken(u)) return bad('Username itu sudah dipakai');
+    username = u;
+  } else {
+    username = await freeUsername(name);
+  }
+
   let avatar: string | null = null;
   if (isBlob(file) && file.size > 0) {
     try {
@@ -29,11 +41,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    await sql`insert into users (id, role, name, bio, avatar, cover, pin_hash, created_at)
-      values (${randomUUID()}, ${role}, ${name}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
+    await sql`insert into users (id, role, name, username, bio, avatar, cover, pin_hash, created_at)
+      values (${randomUUID()}, ${role}, ${name}, ${username}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
   } catch {
     await removeUpload(avatar);
-    return bad('Nama itu sudah dipakai');
+    return bad('Nama atau username sudah dipakai');
   }
   return ok();
 }

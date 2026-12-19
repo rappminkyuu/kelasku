@@ -28,7 +28,7 @@ export function CommentItem({ c, lineTop = false, lineBottom = false, standalone
   const [liked, setLiked] = useState(c.liked);
   const [count, setCount] = useState(c.likeCount);
   const [copied, setCopied] = useState(false);
-  const handle = handleOf(c.author.name);
+  const handle = handleOf(c.author);
   const href = c.author.id === 'guest' || c.author.id === 'gone' ? null : `/u/${c.author.id}`;
 
   async function toggleLike() {

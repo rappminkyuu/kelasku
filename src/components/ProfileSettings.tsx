@@ -28,6 +28,7 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
   const avatarInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(me.name);
+  const [username, setUsername] = useState(me.username ?? '');
   const [bio, setBio] = useState(me.bio);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -47,6 +48,7 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
     setMsg(null);
     const form = new FormData();
     form.set('name', name);
+    form.set('username', username);
     form.set('bio', bio);
     if (avatarFile) form.set('avatar', await shrinkImage(avatarFile, 640));
     if (coverFile) form.set('cover', await shrinkImage(coverFile, 1600));
@@ -109,11 +111,19 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
           </label>
           <label className="block">
+            <span className="mb-1 block text-sm text-white/60">Username</span>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/40">@</span>
+              <input className="input !pl-9" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))} maxLength={20} minLength={3} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="username" required />
+            </div>
+            <span className="mt-1 block text-xs text-white/40">3–20 karakter: huruf kecil, angka, titik, atau _. Beda dari nama.</span>
+          </label>
+          <label className="block">
             <span className="mb-1 block text-sm text-white/60">Bio</span>
             <textarea className="input resize-none" rows={3} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={160} />
           </label>
           <div className="flex items-center gap-3">
-            <button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? 'Menyimpan…' : 'Simpan perubahan'}</button>
+            <button className="btn btn-primary" disabled={busy || !name.trim() || username.length < 3}>{busy ? 'Menyimpan…' : 'Simpan perubahan'}</button>
             <Notice msg={msg} />
           </div>
         </div>

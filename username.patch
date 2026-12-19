@@ -1,0 +1,621 @@
+diff --git a/src/app/api/admin/users/[id]/route.ts b/src/app/api/admin/users/[id]/route.ts
+index c2ff663..3be1d2c 100644
+--- a/src/app/api/admin/users/[id]/route.ts
++++ b/src/app/api/admin/users/[id]/route.ts
+@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
+ import { removeUpload } from '@/lib/files';
+ import { deleteUser } from '@/lib/mutations';
+ import { hashPin, validPin } from '@/lib/pin';
++import { USERNAME_RULE, cleanUsername, usernameTaken } from '@/lib/username';
+ 
+ // Admin: ganti nama (usn) dan/atau reset PIN akun mana pun, termasuk sesama admin
+ export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+@@ -12,7 +13,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
+ 
+   const hasName = typeof body.name === 'string';
+   const hasPin = body.pin !== undefined;
+-  if (!hasName && !hasPin) return bad('Tidak ada yang diubah');
++  const hasUsername = typeof body.username === 'string';
++  if (!hasName && !hasPin && !hasUsername) return bad('Tidak ada yang diubah');
+ 
+   if (hasName) {
+     const name = body.name.trim().slice(0, 40);
+@@ -27,6 +29,18 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
+     }
+   }
+ 
++  if (hasUsername) {
++    const username = cleanUsername(body.username);
++    if (!username) return bad(USERNAME_RULE);
++    if (await usernameTaken(username, params.id)) return bad('Username itu sudah dipakai');
++    try {
++      const done = await sql`update users set username = ${username} where id = ${params.id} returning 1`;
++      if (!done.length) return bad('Akun tidak ditemukan', 404);
++    } catch {
++      return bad('Username itu sudah dipakai');
++    }
++  }
++
+   if (hasPin) {
+     if (!validPin(body.pin)) return bad('PIN harus 4–8 angka');
+     const done = await sql`update users set pin_hash = ${hashPin(body.pin)} where id = ${params.id} returning 1`;
+diff --git a/src/app/api/admin/users/route.ts b/src/app/api/admin/users/route.ts
+index ce5698e..aef30b1 100644
+--- a/src/app/api/admin/users/route.ts
++++ b/src/app/api/admin/users/route.ts
+@@ -3,6 +3,7 @@ import { bad, needAdmin, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { isBlob, removeUpload, saveUpload } from '@/lib/files';
+ import { hashPin, validPin } from '@/lib/pin';
++import { USERNAME_RULE, cleanUsername, freeUsername, usernameTaken } from '@/lib/username';
+ 
+ // Admin membuat akun: nama, PIN awal, dan (opsional) foto akun. Sampul sengaja tidak bisa diatur admin.
+ export async function POST(req: Request) {
+@@ -19,6 +20,17 @@ export async function POST(req: Request) {
+   const [dup] = await sql`select 1 from users where lower(name) = ${name.toLowerCase()}`;
+   if (dup) return bad('Nama itu sudah dipakai');
+ 
++  const rawUsername = String(form.get('username') ?? '').trim();
++  let username: string;
++  if (rawUsername) {
++    const u = cleanUsername(rawUsername);
++    if (!u) return bad(USERNAME_RULE);
++    if (await usernameTaken(u)) return bad('Username itu sudah dipakai');
++    username = u;
++  } else {
++    username = await freeUsername(name);
++  }
++
+   let avatar: string | null = null;
+   if (isBlob(file) && file.size > 0) {
+     try {
+@@ -29,11 +41,11 @@ export async function POST(req: Request) {
+   }
+ 
+   try {
+-    await sql`insert into users (id, role, name, bio, avatar, cover, pin_hash, created_at)
+-      values (${randomUUID()}, ${role}, ${name}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
++    await sql`insert into users (id, role, name, username, bio, avatar, cover, pin_hash, created_at)
++      values (${randomUUID()}, ${role}, ${name}, ${username}, '', ${avatar}, null, ${hashPin(pin)}, ${Date.now()})`;
+   } catch {
+     await removeUpload(avatar);
+-    return bad('Nama itu sudah dipakai');
++    return bad('Nama atau username sudah dipakai');
+   }
+   return ok();
+ }
+diff --git a/src/app/api/profile/route.ts b/src/app/api/profile/route.ts
+index cc8520a..f5546b6 100644
+--- a/src/app/api/profile/route.ts
++++ b/src/app/api/profile/route.ts
+@@ -1,6 +1,7 @@
+ import { bad, needUser, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { isBlob, removeUpload, saveUpload } from '@/lib/files';
++import { USERNAME_RULE, cleanUsername, usernameTaken } from '@/lib/username';
+ 
+ async function pickImage(form: FormData, key: string): Promise<string | null> {
+   const f = form.get(key);
+@@ -17,6 +18,10 @@ export async function PATCH(req: Request) {
+   const removeAvatar = form.get('removeAvatar') === '1';
+   const removeCover = form.get('removeCover') === '1';
+   if (!name) return bad('Nama tidak boleh kosong');
++  const rawUsername = form.get('username');
++  const username = rawUsername === null ? null : cleanUsername(rawUsername);
++  if (rawUsername !== null && !username) return bad(USERNAME_RULE);
++  if (username && (await usernameTaken(username, me.id))) return bad('Username itu sudah dipakai');
+ 
+   let avatar: string | null = null;
+   let cover: string | null = null;
+@@ -34,7 +39,7 @@ export async function PATCH(req: Request) {
+     return bad('Nama itu sudah dipakai');
+   }
+ 
+-  const [old] = await sql`select avatar, cover from users where id = ${me.id}`;
++  const [old] = await sql`select avatar, cover, username from users where id = ${me.id}`;
+   if (!old) {
+     await Promise.all([removeUpload(avatar), removeUpload(cover)]);
+     return bad('Akun tidak ditemukan', 404);
+@@ -42,10 +47,10 @@ export async function PATCH(req: Request) {
+   const nextAvatar = avatar ?? (removeAvatar ? null : old.avatar);
+   const nextCover = cover ?? (removeCover ? null : old.cover);
+   try {
+-    await sql`update users set name = ${name}, bio = ${bio}, avatar = ${nextAvatar}, cover = ${nextCover} where id = ${me.id}`;
++    await sql`update users set name = ${name}, bio = ${bio}, avatar = ${nextAvatar}, cover = ${nextCover}, username = ${username ?? old.username} where id = ${me.id}`;
+   } catch {
+     await Promise.all([removeUpload(avatar), removeUpload(cover)]);
+-    return bad('Nama itu sudah dipakai');
++    return bad('Nama atau username sudah dipakai');
+   }
+ 
+   if (avatar || removeAvatar) await removeUpload(old.avatar);
+diff --git a/src/app/post/[id]/page.tsx b/src/app/post/[id]/page.tsx
+index 111a574..8f8b76a 100644
+--- a/src/app/post/[id]/page.tsx
++++ b/src/app/post/[id]/page.tsx
+@@ -33,7 +33,7 @@ export default async function PostPage({ params }: { params: { id: string } }) {
+     <>
+       <Header title="Postingan" back />
+       <PostCard post={data.post} detail />
+-      <CommentForm postId={data.post.id} me={me} replyTo={handleOf(data.post.author.name)} />
++      <CommentForm postId={data.post.id} me={me} replyTo={handleOf(data.post.author)} />
+       {roots.length === 0 && (
+         <p className="px-6 py-12 text-center text-white/50">Belum ada balasan. Jadilah yang pertama.</p>
+       )}
+diff --git a/src/app/u/[id]/connections/page.tsx b/src/app/u/[id]/connections/page.tsx
+index 7ebb519..42c8b3f 100644
+--- a/src/app/u/[id]/connections/page.tsx
++++ b/src/app/u/[id]/connections/page.tsx
+@@ -56,7 +56,7 @@ export default async function ConnectionsPage({
+               <Avatar user={u} size={44} />
+               <div className="min-w-0 leading-tight">
+                 <UserName user={u} className="font-bold" />
+-                <p className="truncate text-[15px] text-white/50">{handleOf(u.name)}</p>
++                <p className="truncate text-[15px] text-white/50">{handleOf(u)}</p>
+               </div>
+             </Link>
+             {canFollow && !u.isMe && <FollowButton userId={u.id} following={u.following} size="sm" />}
+diff --git a/src/components/AdminPanel.tsx b/src/components/AdminPanel.tsx
+index 2cf879c..678516a 100644
+--- a/src/components/AdminPanel.tsx
++++ b/src/components/AdminPanel.tsx
+@@ -24,6 +24,7 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId:
+   const [editing, setEditing] = useState<string | null>(null);
+   const [resetPin, setResetPin] = useState('');
+   const [newName, setNewName] = useState('');
++  const [newUsername, setNewUsername] = useState('');
+   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+   useEffect(() => {
+     if (!photo) return setPhotoUrl(null);
+@@ -79,6 +80,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId:
+     if (done) { setEditing(null); setNewName(''); }
+   }
+ 
++  async function changeUsername(u: PublicUser) {
++    const done = await call(`/api/admin/users/${u.id}`, 'PATCH', { username: newUsername }, `Username ${u.name} diganti jadi @${newUsername.trim().replace(/^@/, '').toLowerCase()}.`);
++    if (done) { setEditing(null); setNewUsername(''); }
++  }
++
+   async function remove(u: PublicUser) {
+     if (!(await confirmBox(`Hapus akun ${u.name}? Semua postingan dan komentarnya ikut terhapus.`))) return;
+     await call(`/api/admin/users/${u.id}`, 'DELETE', undefined, `Akun ${u.name} dihapus.`);
+@@ -151,11 +157,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId:
+               <Avatar user={u} size={42} />
+               <div className="min-w-0 flex-1 leading-tight">
+                 <UserName user={u} className="font-bold" />
+-                <p className="truncate text-sm text-white/50">{handleOf(u.name)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}</p>
++                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}</p>
+               </div>
+               <button
+                 className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
+-                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); }}
++                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); setNewUsername(u.username ?? ''); }}
+                 aria-label={`Ubah nama / reset PIN ${u.name}`}
+                 aria-expanded={editing === u.id}
+               >
+@@ -173,6 +179,10 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId:
+                 <input className="input" placeholder="Nama baru" maxLength={40} value={newName} onChange={(e) => setNewName(e.target.value)} />
+                 <button className="btn btn-primary" disabled={!newName.trim() || newName.trim() === u.name} onClick={() => rename(u)}>Ganti</button>
+               </div>
++              <div className="flex gap-2">
++                <input className="input" placeholder="Username baru" maxLength={20} autoCapitalize="none" value={newUsername} onChange={(e) => setNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.@]/g, ''))} />
++                <button className="btn btn-primary" disabled={newUsername.replace(/^@/, '').length < 3 || newUsername.replace(/^@/, '') === (u.username ?? '')} onClick={() => changeUsername(u)}>Ganti</button>
++              </div>
+               <div className="flex gap-2">
+                 <input className="input tracking-[0.3em]" placeholder="PIN baru" inputMode="numeric" value={resetPin} onChange={(e) => setResetPin(digits(e.target.value))} autoFocus />
+                 <button type="button" className="btn btn-ghost !px-4" onClick={() => setResetPin(random())} aria-label="Acak PIN"><Dices size={18} /></button>
+diff --git a/src/components/AvatarZoom.tsx b/src/components/AvatarZoom.tsx
+index 49a45c8..9822b7b 100644
+--- a/src/components/AvatarZoom.tsx
++++ b/src/components/AvatarZoom.tsx
+@@ -133,7 +133,7 @@ function Lightbox({ user, source, onClosed }: { user: U; source: RefObject<HTMLB
+         style={{ top: `calc(50% + ${S / 2 - 24 + 28}px)` }}
+       >
+         <p className="text-xl font-extrabold"><UserName user={user} badge={20} className="justify-center" /></p>
+-        <p className="text-[15px] text-white/55">{handleOf(user.name)}</p>
++        <p className="text-[15px] text-white/55">{handleOf(user)}</p>
+       </div>
+     </div>,
+     document.body,
+diff --git a/src/components/ChatRoom.tsx b/src/components/ChatRoom.tsx
+index 5b13ff7..f49f583 100644
+--- a/src/components/ChatRoom.tsx
++++ b/src/components/ChatRoom.tsx
+@@ -346,7 +346,7 @@ export function ChatRoom({
+     ? `${chat.members.length} anggota${presence.onlineCount > 1 ? `, ${presence.onlineCount} online` : ''}`
+     : seen?.online ? 'online'
+     : seen?.lastSeen ? lastSeenLabel(seen.lastSeen)
+-    : chat.other ? handleOf(chat.other.name) : '';
++    : chat.other ? handleOf(chat.other) : '';
+ 
+   const headerBody = (
+     <>
+diff --git a/src/components/CommentItem.tsx b/src/components/CommentItem.tsx
+index b53a447..f3cf635 100644
+--- a/src/components/CommentItem.tsx
++++ b/src/components/CommentItem.tsx
+@@ -28,7 +28,7 @@ export function CommentItem({ c, lineTop = false, lineBottom = false, standalone
+   const [liked, setLiked] = useState(c.liked);
+   const [count, setCount] = useState(c.likeCount);
+   const [copied, setCopied] = useState(false);
+-  const handle = handleOf(c.author.name);
++  const handle = handleOf(c.author);
+   const href = c.author.id === 'guest' || c.author.id === 'gone' ? null : `/u/${c.author.id}`;
+ 
+   async function toggleLike() {
+diff --git a/src/components/FilmComments.tsx b/src/components/FilmComments.tsx
+index 4d7a138..5f877f8 100644
+--- a/src/components/FilmComments.tsx
++++ b/src/components/FilmComments.tsx
+@@ -76,7 +76,7 @@ export function FilmComments({ filmId, me, comments }: { filmId: string; me: Pub
+                 {href
+                   ? <Link href={href} className="min-w-0 max-w-[55%] font-bold hover:underline"><UserName user={c.author} /></Link>
+                   : <UserName user={c.author} className="max-w-[55%] font-bold" />}
+-                <span className="min-w-0 truncate text-white/50">{handleOf(c.author.name)}</span>
++                <span className="min-w-0 truncate text-white/50">{handleOf(c.author)}</span>
+                 <span className="text-white/50">·</span>
+                 <span className="shrink-0 text-white/50" suppressHydrationWarning>{timeAgo(c.createdAt)}</span>
+                 {c.canDelete && <MoreMenu onDelete={() => remove(c.id)} label="Hapus komentar" />}
+diff --git a/src/components/FriendList.tsx b/src/components/FriendList.tsx
+index 7d9d8f9..cd52b0d 100644
+--- a/src/components/FriendList.tsx
++++ b/src/components/FriendList.tsx
+@@ -14,7 +14,7 @@ export function FriendList({
+   const [q, setQ] = useState('');
+   const following = new Set(followingIds);
+   const term = q.trim().toLowerCase().replace(/^@/, '');
+-  const list = users.filter((u) => !term || u.name.toLowerCase().includes(term) || handleOf(u.name).slice(1).includes(term));
++  const list = users.filter((u) => !term || u.name.toLowerCase().includes(term) || handleOf(u).slice(1).includes(term));
+ 
+   return (
+     <>
+@@ -29,7 +29,7 @@ export function FriendList({
+             <Avatar user={u} size={44} />
+             <div className="min-w-0 leading-tight">
+               <UserName user={u} className="font-bold" />
+-              <p className="text-[15px] text-white/50">{handleOf(u.name)}</p>
++              <p className="text-[15px] text-white/50">{handleOf(u)}</p>
+               {u.bio && <p className="mt-1 line-clamp-2 text-[15px]">{u.bio}</p>}
+             </div>
+           </Link>
+diff --git a/src/components/GroupInfo.tsx b/src/components/GroupInfo.tsx
+index 85ad03e..15f05d5 100644
+--- a/src/components/GroupInfo.tsx
++++ b/src/components/GroupInfo.tsx
+@@ -133,7 +133,7 @@ export function GroupInfo({
+                   <div className="min-w-0 leading-tight">
+                     <UserName user={u} className="font-bold" />
+                     <p className="truncate text-[13px] text-white/45">
+-                      {u.id === meId ? 'Kamu' : handleOf(u.name)}{u.id === chat.creatorId ? ' · pembuat grup' : ''}
++                      {u.id === meId ? 'Kamu' : handleOf(u)}{u.id === chat.creatorId ? ' · pembuat grup' : ''}
+                     </p>
+                   </div>
+                 </Link>
+diff --git a/src/components/NewChat.tsx b/src/components/NewChat.tsx
+index 2d28c79..f8eab5d 100644
+--- a/src/components/NewChat.tsx
++++ b/src/components/NewChat.tsx
+@@ -94,7 +94,7 @@ export function NewChat({ users }: { users: PublicUser[] }) {
+             <Avatar user={u} size={44} />
+             <div className="min-w-0 flex-1 leading-tight">
+               <UserName user={u} className="font-bold" />
+-              <p className="truncate text-[15px] text-white/50">{handleOf(u.name)}</p>
++              <p className="truncate text-[15px] text-white/50">{handleOf(u)}</p>
+             </div>
+             {tab === 'group' && (
+               <span className={`grid h-6 w-6 place-items-center rounded-full border-2 transition ${on ? 'border-white bg-white text-black' : 'border-white/30'}`}>
+diff --git a/src/components/NewStoryForm.tsx b/src/components/NewStoryForm.tsx
+index 242ec2d..d53ba0d 100644
+--- a/src/components/NewStoryForm.tsx
++++ b/src/components/NewStoryForm.tsx
+@@ -46,11 +46,11 @@ export function NewStoryForm({ meId }: { meId: string }) {
+   const needle = (token?.[2] ?? '').toLowerCase();
+   const suggestions = token
+     ? people
+-        .filter((p) => !isPicked(p.id) && (p.name.toLowerCase().includes(needle) || handleOf(p.name).slice(1).includes(needle)))
++        .filter((p) => !isPicked(p.id) && (p.name.toLowerCase().includes(needle) || handleOf(p).slice(1).includes(needle)))
+         .slice(0, 5)
+     : [];
+   function insertMention(p: Person) {
+-    setText((t) => t.replace(/@([\p{L}\p{N}_]*)$/u, `${handleOf(p.name)} `).slice(0, 200));
++    setText((t) => t.replace(/@([\p{L}\p{N}_]*)$/u, `${handleOf(p)} `).slice(0, 200));
+     toggle(p);
+   }
+ 
+@@ -118,7 +118,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
+             <div className="mb-2 flex flex-wrap justify-center gap-1.5">
+               {picked.map((p) => (
+                 <span key={p.id} className="flex items-center gap-1 rounded-lg bg-white py-1 pl-2.5 pr-1.5 text-[14px] font-extrabold text-black">
+-                  {handleOf(p.name)}
++                  {handleOf(p)}
+                   {!busy && <button type="button" onClick={() => toggle(p)} aria-label={`Hapus mention ${p.name}`} className="grid h-5 w-5 place-items-center rounded-full hover:bg-black/10"><X size={13} /></button>}
+                 </span>
+               ))}
+@@ -134,7 +134,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
+                     <Avatar user={p} size={30} />
+                     <span className="min-w-0 flex-1 leading-tight">
+                       <span className="block truncate text-[14px] font-bold">{p.name}</span>
+-                      <span className="block truncate text-[12px] text-white/50">{handleOf(p.name)}</span>
++                      <span className="block truncate text-[12px] text-white/50">{handleOf(p)}</span>
+                     </span>
+                   </button>
+                 </li>
+@@ -197,7 +197,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
+                         <Avatar user={p} size={42} />
+                         <span className="min-w-0 flex-1 leading-tight">
+                           <span className="block truncate font-bold">{p.name}</span>
+-                          <span className="block truncate text-[13px] text-white/50">{handleOf(p.name)}</span>
++                          <span className="block truncate text-[13px] text-white/50">{handleOf(p)}</span>
+                         </span>
+                         <span className={`grid h-6 w-6 place-items-center rounded-full border-2 ${on ? 'border-white bg-white text-black' : 'border-white/30'}`}>{on && <Check size={14} strokeWidth={3} />}</span>
+                       </button>
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index 89271d7..34e0d98 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -21,7 +21,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+   const [count, setCount] = useState(post.likeCount);
+   const [copied, setCopied] = useState(false);
+   const isRandomPicture = post.space === 'random';
+-  const handle = isRandomPicture ? '@secret_someone' : handleOf(post.author.name);
++  const handle = isRandomPicture ? '@secret_someone' : handleOf(post.author);
+   const href = isRandomPicture || post.author.id === 'gone' ? null : `/u/${post.author.id}`;
+   const icon = detail ? 22 : 18;
+ 
+diff --git a/src/components/ProfileHeader.tsx b/src/components/ProfileHeader.tsx
+index 19a69f4..ba02f0c 100644
+--- a/src/components/ProfileHeader.tsx
++++ b/src/components/ProfileHeader.tsx
+@@ -24,7 +24,7 @@ export function ProfileHeader({
+           <AvatarZoom user={user} size={96} />
+         </div>
+         <h2 className="mt-3 max-w-full text-xl font-extrabold leading-tight"><UserName user={user} badge={22} className="justify-center" /></h2>
+-        <p className="text-[15px] text-white/50">{handleOf(user.name)}</p>
++        <p className="text-[15px] text-white/50">{handleOf(user)}</p>
+         <ProfileSocial userId={user.id} stats={stats} own={own} canInteract={canInteract} />
+         {user.bio && <p className="mt-4 max-w-sm whitespace-pre-wrap text-[15px]">{user.bio}</p>}
+       </div>
+diff --git a/src/components/ProfileSettings.tsx b/src/components/ProfileSettings.tsx
+index db80c68..c546fd5 100644
+--- a/src/components/ProfileSettings.tsx
++++ b/src/components/ProfileSettings.tsx
+@@ -28,6 +28,7 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
+   const avatarInput = useRef<HTMLInputElement>(null);
+   const coverInput = useRef<HTMLInputElement>(null);
+   const [name, setName] = useState(me.name);
++  const [username, setUsername] = useState(me.username ?? '');
+   const [bio, setBio] = useState(me.bio);
+   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+   const [coverFile, setCoverFile] = useState<File | null>(null);
+@@ -47,6 +48,7 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
+     setMsg(null);
+     const form = new FormData();
+     form.set('name', name);
++    form.set('username', username);
+     form.set('bio', bio);
+     if (avatarFile) form.set('avatar', await shrinkImage(avatarFile, 640));
+     if (coverFile) form.set('cover', await shrinkImage(coverFile, 1600));
+@@ -108,12 +110,20 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
+             <span className="mb-1 block text-sm text-white/60">Nama</span>
+             <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
+           </label>
++          <label className="block">
++            <span className="mb-1 block text-sm text-white/60">Username</span>
++            <div className="relative">
++              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/40">@</span>
++              <input className="input !pl-9" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))} maxLength={20} minLength={3} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="username" required />
++            </div>
++            <span className="mt-1 block text-xs text-white/40">3–20 karakter: huruf kecil, angka, titik, atau _. Beda dari nama.</span>
++          </label>
+           <label className="block">
+             <span className="mb-1 block text-sm text-white/60">Bio</span>
+             <textarea className="input resize-none" rows={3} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={160} />
+           </label>
+           <div className="flex items-center gap-3">
+-            <button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? 'Menyimpan…' : 'Simpan perubahan'}</button>
++            <button className="btn btn-primary" disabled={busy || !name.trim() || username.length < 3}>{busy ? 'Menyimpan…' : 'Simpan perubahan'}</button>
+             <Notice msg={msg} />
+           </div>
+         </div>
+diff --git a/src/components/ReelsFeed.tsx b/src/components/ReelsFeed.tsx
+index 8e52b74..e584ccb 100644
+--- a/src/components/ReelsFeed.tsx
++++ b/src/components/ReelsFeed.tsx
+@@ -233,7 +233,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+             {href ? <Link href={href} aria-label={`Profil ${post.author.name}`}><Avatar user={post.author} size={38} /></Link> : <Avatar user={post.author} size={38} />}
+             <div className="min-w-0 leading-tight">
+               {href ? <Link href={href} className="block truncate hover:underline">{name}</Link> : name}
+-              <p className="truncate text-[12px] text-white/70"><span>{handleOf(post.author.name)}</span> · <span suppressHydrationWarning>{timeAgo(post.createdAt)}</span></p>
++              <p className="truncate text-[12px] text-white/70"><span>{handleOf(post.author)}</span> · <span suppressHydrationWarning>{timeAgo(post.createdAt)}</span></p>
+             </div>
+             {canFollow && !followed && <FollowButton userId={post.author.id} following={false} size="sm" />}
+           </div>
+diff --git a/src/components/ReplyDialog.tsx b/src/components/ReplyDialog.tsx
+index b97de20..78e3302 100644
+--- a/src/components/ReplyDialog.tsx
++++ b/src/components/ReplyDialog.tsx
+@@ -48,7 +48,7 @@ export function ReplyDialog({ me }: { me: PublicUser }) {
+   }, [target]);
+ 
+   if (!target) return null;
+-  const handle = handleOf(target.author.name);
++  const handle = handleOf(target.author);
+ 
+   async function submit(e?: React.FormEvent, sticker?: string) {
+     e?.preventDefault();
+diff --git a/src/components/StoryViewer.tsx b/src/components/StoryViewer.tsx
+index 60d9ad2..5a1d1aa 100644
+--- a/src/components/StoryViewer.tsx
++++ b/src/components/StoryViewer.tsx
+@@ -259,7 +259,7 @@ export function StoryViewer({
+               ? <span className="rounded-full bg-black/40 px-3.5 py-1.5 text-[13px] font-bold backdrop-blur">Story dari akun yang dihapus</span>
+               : (
+                 <Link href={`/u/${s.reshareFrom.id}`} className="flex items-center gap-2 rounded-full bg-black/40 py-1 pl-1 pr-3.5 text-[13px] font-bold backdrop-blur hover:bg-black/55">
+-                  <Avatar user={s.reshareFrom} size={24} /> Story dari {handleOf(s.reshareFrom.name)}
++                  <Avatar user={s.reshareFrom} size={24} /> Story dari {handleOf(s.reshareFrom)}
+                 </Link>
+               )}
+           </div>
+@@ -270,7 +270,7 @@ export function StoryViewer({
+         {s.mentions.length > 0 && !card && (
+           <div className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 ${isOwner && s.mentionsHidden ? 'opacity-50' : ''}`}>
+             {s.mentions.map((m) => (
+-              <Link key={m.id} href={`/u/${m.id}`} className="rounded-lg bg-white px-2.5 py-1 text-[14px] font-extrabold text-black shadow-lg transition active:scale-95">{handleOf(m.name)}</Link>
++              <Link key={m.id} href={`/u/${m.id}`} className="rounded-lg bg-white px-2.5 py-1 text-[14px] font-extrabold text-black shadow-lg transition active:scale-95">{handleOf(m)}</Link>
+             ))}
+             {isOwner && s.mentionsHidden && <span className="text-[12px] font-semibold text-white/80">disembunyikan dari orang lain</span>}
+           </div>
+@@ -340,7 +340,7 @@ export function StoryViewer({
+                   <Avatar user={m} size={40} />
+                   <div className="min-w-0 flex-1 leading-tight">
+                     <UserName user={m} className="font-bold" />
+-                    <p className="truncate text-[12px] text-white/45">{handleOf(m.name)}</p>
++                    <p className="truncate text-[12px] text-white/45">{handleOf(m)}</p>
+                   </div>
+                   <button onClick={() => void dropMention(m.id)} className="rounded-full border border-white/20 px-3 py-1.5 text-[13px] font-bold hover:bg-white/10">Hapus</button>
+                 </li>
+diff --git a/src/lib/auth.ts b/src/lib/auth.ts
+index c1d4c33..4d589bb 100644
+--- a/src/lib/auth.ts
++++ b/src/lib/auth.ts
+@@ -67,7 +67,7 @@ export const getMe = cache(async (): Promise<PublicUser | null> => {
+   const s = verify(cookies().get(COOKIE)?.value);
+   if (!s) return null;
+   if (s.role === 'guest') return { id: s.id, role: 'guest', name: 'Someone', bio: '', avatar: null, cover: null };
+-  const [user] = await sql`select id, role, name, bio, avatar, cover from users where id = ${s.id}`;
++  const [user] = await sql`select id, role, name, bio, avatar, cover, username from users where id = ${s.id}`;
+   return user ? toPublic(user as never) : null;
+ });
+ 
+diff --git a/src/lib/format.ts b/src/lib/format.ts
+index 10f8df7..308dec5 100644
+--- a/src/lib/format.ts
++++ b/src/lib/format.ts
+@@ -21,7 +21,9 @@ export function fullDate(ts: number): string {
+ }
+ 
+ /** Handle gaya Twitter yang diturunkan dari nama: "Budi Santoso" -> "@budi_santoso". */
+-export function handleOf(name: string): string {
++export function handleOf(who: string | { name: string; username?: string | null }): string {
++  if (typeof who !== 'string' && who.username) return `@${who.username}`;
++  const name = typeof who === 'string' ? who : who.name;
+   const slug = name
+     .normalize('NFD')
+     .replace(/[\u0300-\u036f]/g, '')
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+index 410e743..f6152b7 100644
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -55,9 +55,9 @@ const SOMEONE: PublicUser = { id: 'guest', role: 'guest', name: 'Someone', bio:
+ 
+ /** Kolom pengguna (alias u_*) untuk di-join; dibaca lewat rowUser(). */
+ export const userCols = () =>
+-  sql`u.id as u_id, u.role as u_role, u.name as u_name, u.bio as u_bio, u.avatar as u_avatar, u.cover as u_cover`;
++  sql`u.id as u_id, u.role as u_role, u.name as u_name, u.bio as u_bio, u.avatar as u_avatar, u.cover as u_cover, u.username as u_username`;
+ export const rowUser = (r: Row): PublicUser =>
+-  r.uId ? toPublic({ id: r.uId, role: r.uRole, name: r.uName, bio: r.uBio, avatar: r.uAvatar, cover: r.uCover }) : GONE;
++  r.uId ? toPublic({ id: r.uId, role: r.uRole, name: r.uName, bio: r.uBio, avatar: r.uAvatar, cover: r.uCover, username: r.uUsername }) : GONE;
+ export const rowMedia = (r: Row): Media | null =>
+   r.mediaFile ? { type: r.mediaType, file: r.mediaFile, w: r.mediaW ?? undefined, h: r.mediaH ?? undefined, dur: r.mediaDur ?? undefined, wave: r.mediaWave ?? undefined } : null;
+ 
+@@ -212,14 +212,14 @@ export async function listReposts(me: PublicUser, userId: string) {
+ 
+ export async function listUsers() {
+   await ensureSeed();
+-  const rows = await sql<Row[]>`select id, role, name, bio, avatar, cover from users`;
++  const rows = await sql<Row[]>`select id, role, name, bio, avatar, cover, username from users`;
+   return rows
+     .map((r) => toPublic(r as never))
+     .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === 'admin' ? -1 : 1));
+ }
+ 
+ export async function getUser(id: string) {
+-  const [r] = await sql<Row[]>`select id, role, name, bio, avatar, cover from users where id = ${id}`;
++  const [r] = await sql<Row[]>`select id, role, name, bio, avatar, cover, username from users where id = ${id}`;
+   return r ? toPublic(r as never) : null;
+ }
+ 
+diff --git a/src/lib/types.ts b/src/lib/types.ts
+index e570138..e169e33 100644
+--- a/src/lib/types.ts
++++ b/src/lib/types.ts
+@@ -21,7 +21,9 @@ export interface PublicUser {
+   bio: string;
+   avatar: string | null;
+   cover: string | null;
++  /** Username unik (huruf kecil), terpisah dari nama tampilan. Null = belum diatur, tampil turunan dari nama. */
++  username?: string | null;
+ }
+-export const toPublic = (u: Pick<User, 'id' | 'role' | 'name' | 'bio' | 'avatar' | 'cover'>): PublicUser => ({
+-  id: u.id, role: u.role, name: u.name, bio: u.bio, avatar: u.avatar, cover: u.cover ?? null,
++export const toPublic = (u: Pick<User, 'id' | 'role' | 'name' | 'bio' | 'avatar' | 'cover'> & { username?: string | null }): PublicUser => ({
++  id: u.id, role: u.role, name: u.name, bio: u.bio, avatar: u.avatar, cover: u.cover ?? null, username: u.username ?? null,
+ });
+diff --git a/src/lib/username.ts b/src/lib/username.ts
+new file mode 100644
+index 0000000..ff2a18f
+--- /dev/null
++++ b/src/lib/username.ts
+@@ -0,0 +1,36 @@
++import { sql } from './db';
++
++export const USERNAME_RULE = 'Username 3–20 karakter: huruf kecil, angka, titik, atau _';
++
++/** Rapikan input: buang @ dan spasi, huruf kecil. Null kalau tidak valid. */
++export function cleanUsername(v: unknown): string | null {
++  const s = String(v ?? '').trim().replace(/^@/, '').toLowerCase();
++  return /^[a-z0-9_.]{3,20}$/.test(s) ? s : null;
++}
++
++/** Turunan username dari nama, dipakai saat akun dibuat tanpa username. */
++export function slugFromName(name: string): string {
++  const slug = name
++    .normalize('NFD')
++    .replace(/[\u0300-\u036f]/g, '')
++    .toLowerCase()
++    .replace(/[^a-z0-9]+/g, '_')
++    .replace(/^_|_$/g, '')
++    .slice(0, 16);
++  return slug.length >= 3 ? slug : `${slug || 'user'}_id`.slice(0, 16);
++}
++
++export async function usernameTaken(username: string, exceptId?: string): Promise<boolean> {
++  const [r] = await sql`select 1 from users where lower(username) = ${username} and id <> ${exceptId ?? ''}`;
++  return !!r;
++}
++
++/** Cari username kosong berdasarkan nama (tambah angka kalau bentrok). */
++export async function freeUsername(name: string): Promise<string> {
++  const base = slugFromName(name);
++  for (let i = 0; i < 50; i++) {
++    const cand = i === 0 ? base : `${base.slice(0, 16)}${i + 1}`;
++    if (!(await usernameTaken(cand))) return cand;
++  }
++  return `${base.slice(0, 10)}${Date.now().toString(36).slice(-6)}`;
++}
+diff --git a/supabase/username.sql b/supabase/username.sql
+new file mode 100644
+index 0000000..0d27833
+--- /dev/null
++++ b/supabase/username.sql
+@@ -0,0 +1,20 @@
++-- Username terpisah dari nama. Jalankan sekali di Supabase SQL Editor.
++alter table users add column if not exists username text;
++
++with base as (
++  select id, created_at,
++    case when length(b) < 3 then left(b || '_id', 16) else b end as b
++  from (
++    select id, created_at,
++      left(coalesce(nullif(trim(both '_' from regexp_replace(lower(name), '[^a-z0-9]+', '_', 'g')), ''), 'user'), 16) as b
++    from users where username is null
++  ) t
++), ranked as (
++  select id, b, row_number() over (partition by b order by created_at, id) as rn from base
++)
++update users u
++set username = case when r.rn = 1 then r.b else left(r.b, 16) || r.rn end
++from ranked r
++where u.id = r.id;
++
++create unique index if not exists users_username_uq on users (lower(username));

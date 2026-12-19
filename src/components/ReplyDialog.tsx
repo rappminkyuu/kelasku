@@ -48,7 +48,7 @@ export function ReplyDialog({ me }: { me: PublicUser }) {
   }, [target]);
 
   if (!target) return null;
-  const handle = handleOf(target.author.name);
+  const handle = handleOf(target.author);
 
   async function submit(e?: React.FormEvent, sticker?: string) {
     e?.preventDefault();

@@ -67,7 +67,7 @@ export const getMe = cache(async (): Promise<PublicUser | null> => {
   const s = verify(cookies().get(COOKIE)?.value);
   if (!s) return null;
   if (s.role === 'guest') return { id: s.id, role: 'guest', name: 'Someone', bio: '', avatar: null, cover: null };
-  const [user] = await sql`select id, role, name, bio, avatar, cover from users where id = ${s.id}`;
+  const [user] = await sql`select id, role, name, bio, avatar, cover, username from users where id = ${s.id}`;
   return user ? toPublic(user as never) : null;
 });
 

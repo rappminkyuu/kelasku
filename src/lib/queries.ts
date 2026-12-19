@@ -55,9 +55,9 @@ const SOMEONE: PublicUser = { id: 'guest', role: 'guest', name: 'Someone', bio: 
 
 /** Kolom pengguna (alias u_*) untuk di-join; dibaca lewat rowUser(). */
 export const userCols = () =>
-  sql`u.id as u_id, u.role as u_role, u.name as u_name, u.bio as u_bio, u.avatar as u_avatar, u.cover as u_cover`;
+  sql`u.id as u_id, u.role as u_role, u.name as u_name, u.bio as u_bio, u.avatar as u_avatar, u.cover as u_cover, u.username as u_username`;
 export const rowUser = (r: Row): PublicUser =>
-  r.uId ? toPublic({ id: r.uId, role: r.uRole, name: r.uName, bio: r.uBio, avatar: r.uAvatar, cover: r.uCover }) : GONE;
+  r.uId ? toPublic({ id: r.uId, role: r.uRole, name: r.uName, bio: r.uBio, avatar: r.uAvatar, cover: r.uCover, username: r.uUsername }) : GONE;
 export const rowMedia = (r: Row): Media | null =>
   r.mediaFile ? { type: r.mediaType, file: r.mediaFile, w: r.mediaW ?? undefined, h: r.mediaH ?? undefined, dur: r.mediaDur ?? undefined, wave: r.mediaWave ?? undefined } : null;
 
@@ -212,14 +212,14 @@ export async function listReposts(me: PublicUser, userId: string) {
 
 export async function listUsers() {
   await ensureSeed();
-  const rows = await sql<Row[]>`select id, role, name, bio, avatar, cover from users`;
+  const rows = await sql<Row[]>`select id, role, name, bio, avatar, cover, username from users`;
   return rows
     .map((r) => toPublic(r as never))
     .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === 'admin' ? -1 : 1));
 }
 
 export async function getUser(id: string) {
-  const [r] = await sql<Row[]>`select id, role, name, bio, avatar, cover from users where id = ${id}`;
+  const [r] = await sql<Row[]>`select id, role, name, bio, avatar, cover, username from users where id = ${id}`;
   return r ? toPublic(r as never) : null;
 }
 

@@ -14,7 +14,7 @@ export function FriendList({
   const [q, setQ] = useState('');
   const following = new Set(followingIds);
   const term = q.trim().toLowerCase().replace(/^@/, '');
-  const list = users.filter((u) => !term || u.name.toLowerCase().includes(term) || handleOf(u.name).slice(1).includes(term));
+  const list = users.filter((u) => !term || u.name.toLowerCase().includes(term) || handleOf(u).slice(1).includes(term));
 
   return (
     <>
@@ -29,7 +29,7 @@ export function FriendList({
             <Avatar user={u} size={44} />
             <div className="min-w-0 leading-tight">
               <UserName user={u} className="font-bold" />
-              <p className="text-[15px] text-white/50">{handleOf(u.name)}</p>
+              <p className="text-[15px] text-white/50">{handleOf(u)}</p>
               {u.bio && <p className="mt-1 line-clamp-2 text-[15px]">{u.bio}</p>}
             </div>
           </Link>

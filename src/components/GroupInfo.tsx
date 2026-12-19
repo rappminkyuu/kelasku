@@ -133,7 +133,7 @@ export function GroupInfo({
                   <div className="min-w-0 leading-tight">
                     <UserName user={u} className="font-bold" />
                     <p className="truncate text-[13px] text-white/45">
-                      {u.id === meId ? 'Kamu' : handleOf(u.name)}{u.id === chat.creatorId ? ' · pembuat grup' : ''}
+                      {u.id === meId ? 'Kamu' : handleOf(u)}{u.id === chat.creatorId ? ' · pembuat grup' : ''}
                     </p>
                   </div>
                 </Link>

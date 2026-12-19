@@ -94,7 +94,7 @@ export function NewChat({ users }: { users: PublicUser[] }) {
             <Avatar user={u} size={44} />
             <div className="min-w-0 flex-1 leading-tight">
               <UserName user={u} className="font-bold" />
-              <p className="truncate text-[15px] text-white/50">{handleOf(u.name)}</p>
+              <p className="truncate text-[15px] text-white/50">{handleOf(u)}</p>
             </div>
             {tab === 'group' && (
               <span className={`grid h-6 w-6 place-items-center rounded-full border-2 transition ${on ? 'border-white bg-white text-black' : 'border-white/30'}`}>

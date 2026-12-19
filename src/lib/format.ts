@@ -21,7 +21,9 @@ export function fullDate(ts: number): string {
 }
 
 /** Handle gaya Twitter yang diturunkan dari nama: "Budi Santoso" -> "@budi_santoso". */
-export function handleOf(name: string): string {
+export function handleOf(who: string | { name: string; username?: string | null }): string {
+  if (typeof who !== 'string' && who.username) return `@${who.username}`;
+  const name = typeof who === 'string' ? who : who.name;
   const slug = name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

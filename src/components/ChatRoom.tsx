@@ -346,7 +346,7 @@ export function ChatRoom({
     ? `${chat.members.length} anggota${presence.onlineCount > 1 ? `, ${presence.onlineCount} online` : ''}`
     : seen?.online ? 'online'
     : seen?.lastSeen ? lastSeenLabel(seen.lastSeen)
-    : chat.other ? handleOf(chat.other.name) : '';
+    : chat.other ? handleOf(chat.other) : '';
 
   const headerBody = (
     <>

@@ -46,11 +46,11 @@ export function NewStoryForm({ meId }: { meId: string }) {
   const needle = (token?.[2] ?? '').toLowerCase();
   const suggestions = token
     ? people
-        .filter((p) => !isPicked(p.id) && (p.name.toLowerCase().includes(needle) || handleOf(p.name).slice(1).includes(needle)))
+        .filter((p) => !isPicked(p.id) && (p.name.toLowerCase().includes(needle) || handleOf(p).slice(1).includes(needle)))
         .slice(0, 5)
     : [];
   function insertMention(p: Person) {
-    setText((t) => t.replace(/@([\p{L}\p{N}_]*)$/u, `${handleOf(p.name)} `).slice(0, 200));
+    setText((t) => t.replace(/@([\p{L}\p{N}_]*)$/u, `${handleOf(p)} `).slice(0, 200));
     toggle(p);
   }
 
@@ -118,7 +118,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
             <div className="mb-2 flex flex-wrap justify-center gap-1.5">
               {picked.map((p) => (
                 <span key={p.id} className="flex items-center gap-1 rounded-lg bg-white py-1 pl-2.5 pr-1.5 text-[14px] font-extrabold text-black">
-                  {handleOf(p.name)}
+                  {handleOf(p)}
                   {!busy && <button type="button" onClick={() => toggle(p)} aria-label={`Hapus mention ${p.name}`} className="grid h-5 w-5 place-items-center rounded-full hover:bg-black/10"><X size={13} /></button>}
                 </span>
               ))}
@@ -134,7 +134,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
                     <Avatar user={p} size={30} />
                     <span className="min-w-0 flex-1 leading-tight">
                       <span className="block truncate text-[14px] font-bold">{p.name}</span>
-                      <span className="block truncate text-[12px] text-white/50">{handleOf(p.name)}</span>
+                      <span className="block truncate text-[12px] text-white/50">{handleOf(p)}</span>
                     </span>
                   </button>
                 </li>
@@ -197,7 +197,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
                         <Avatar user={p} size={42} />
                         <span className="min-w-0 flex-1 leading-tight">
                           <span className="block truncate font-bold">{p.name}</span>
-                          <span className="block truncate text-[13px] text-white/50">{handleOf(p.name)}</span>
+                          <span className="block truncate text-[13px] text-white/50">{handleOf(p)}</span>
                         </span>
                         <span className={`grid h-6 w-6 place-items-center rounded-full border-2 ${on ? 'border-white bg-white text-black' : 'border-white/30'}`}>{on && <Check size={14} strokeWidth={3} />}</span>
                       </button>

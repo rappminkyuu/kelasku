@@ -56,7 +56,7 @@ export default async function ConnectionsPage({
               <Avatar user={u} size={44} />
               <div className="min-w-0 leading-tight">
                 <UserName user={u} className="font-bold" />
-                <p className="truncate text-[15px] text-white/50">{handleOf(u.name)}</p>
+                <p className="truncate text-[15px] text-white/50">{handleOf(u)}</p>
               </div>
             </Link>
             {canFollow && !u.isMe && <FollowButton userId={u.id} following={u.following} size="sm" />}
