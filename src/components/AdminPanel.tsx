@@ -7,11 +7,13 @@ import { handleOf } from '@/lib/format';
 import { shrinkImage } from '@/lib/image';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
+import type { StudentDetail } from '@/lib/siswa';
 import { UserName } from './UserName';
+import { ImportSiswa } from './ImportSiswa';
 
 interface Stats { students: number; posts: number; comments: number }
 
-export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: string; stats: Stats }) {
+export function AdminPanel({ users, meId, stats, details }: { users: PublicUser[]; meId: string; stats: Stats; details: Record<string, StudentDetail> }) {
   const router = useRouter();
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
@@ -25,6 +27,12 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
   const [resetPin, setResetPin] = useState('');
   const [newName, setNewName] = useState('');
   const [newUsername, setNewUsername] = useState('');
+  const [bDate, setBDate] = useState('');
+  const [bPlace, setBPlace] = useState('');
+  const [gender, setGender] = useState('');
+  const [nisn, setNisn] = useState('');
+  const rowPhoto = useRef<HTMLInputElement>(null);
+  const [photoFor, setPhotoFor] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (!photo) return setPhotoUrl(null);
@@ -85,6 +93,18 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
     if (done) { setEditing(null); setNewUsername(''); }
   }
 
+  async function saveDetail(u: PublicUser) {
+    await call(`/api/admin/users/${u.id}`, 'PATCH', { birthDate: bDate, birthPlace: bPlace, gender, nisn }, `Data ${u.name} disimpan.`);
+  }
+
+  async function changePhoto(id: string, file: File | null, remove = false) {
+    const form = new FormData();
+    if (remove) form.set('remove', '1'); else if (file) form.set('avatar', await shrinkImage(file, 640));
+    const res = await fetch(`/api/admin/users/${id}/avatar`, { method: 'POST', body: form });
+    if (res.ok) { setMsg({ ok: true, text: remove ? 'Foto dihapus.' : 'Foto profil diganti.' }); router.refresh(); }
+    else setMsg({ ok: false, text: (await res.json().catch(() => ({}))).error ?? 'Gagal mengganti foto' });
+  }
+
   async function remove(u: PublicUser) {
     if (!(await confirmBox(`Hapus akun ${u.name}? Semua postingan dan komentarnya ikut terhapus.`))) return;
     await call(`/api/admin/users/${u.id}`, 'DELETE', undefined, `Akun ${u.name} dihapus.`);
@@ -140,6 +160,10 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
         <button className="btn btn-primary w-full" disabled={creating || !name.trim() || pin.length < 4}>{creating ? 'Membuat…' : 'Buat akun'}</button>
       </form>
 
+      <ImportSiswa />
+
+      <input ref={rowPhoto} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ''; if (f && photoFor) changePhoto(photoFor, f); }} />
+
       <section className="glass overflow-hidden rounded-2xl">
         <div className="space-y-3 border-b border-white/10 p-4">
           <h2 className="font-bold">Semua akun ({users.length})</h2>
@@ -157,11 +181,11 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
               <Avatar user={u} size={42} />
               <div className="min-w-0 flex-1 leading-tight">
                 <UserName user={u} className="font-bold" />
-                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}</p>
+                <p className="truncate text-sm text-white/50">{handleOf(u)} · {u.role === 'admin' ? 'Admin' : 'Siswa'}{details[u.id]?.birthDate ? ` · lahir ${details[u.id].birthDate}` : u.role === 'student' ? ' · tanggal lahir belum diisi' : ''}</p>
               </div>
               <button
                 className="grid h-9 w-9 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
-                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); setNewUsername(u.username ?? ''); }}
+                onClick={() => { setEditing(editing === u.id ? null : u.id); setResetPin(''); setNewName(u.name); setNewUsername(u.username ?? ''); const d = details[u.id]; setBDate(d?.birthDate ?? ''); setBPlace(d?.birthPlace ?? ''); setGender(d?.gender ?? ''); setNisn(d?.nisn ?? ''); }}
                 aria-label={`Ubah nama / reset PIN ${u.name}`}
                 aria-expanded={editing === u.id}
               >
@@ -182,6 +206,24 @@ export function AdminPanel({ users, meId, stats }: { users: PublicUser[]; meId: 
               <div className="flex gap-2">
                 <input className="input" placeholder="Username baru" maxLength={20} autoCapitalize="none" value={newUsername} onChange={(e) => setNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.@]/g, ''))} />
                 <button className="btn btn-primary" disabled={newUsername.replace(/^@/, '').length < 3 || newUsername.replace(/^@/, '') === (u.username ?? '')} onClick={() => changeUsername(u)}>Ganti</button>
+              </div>
+              <div className="space-y-2 rounded-xl bg-white/5 p-3">
+                <p className="text-xs font-semibold text-white/60">Data siswa (hanya admin yang bisa mengubah)</p>
+                <label className="block text-xs text-white/50">Tanggal lahir
+                  <input type="date" className="input mt-1" value={bDate} onChange={(e) => setBDate(e.target.value)} />
+                </label>
+                <div className="flex gap-2">
+                  <input className="input" placeholder="Tempat lahir" maxLength={60} value={bPlace} onChange={(e) => setBPlace(e.target.value)} />
+                  <select className="input !w-24" value={gender} onChange={(e) => setGender(e.target.value)} aria-label="Jenis kelamin">
+                    <option value="">L/P</option><option value="L">L</option><option value="P">P</option>
+                  </select>
+                </div>
+                <input className="input" placeholder="NISN" inputMode="numeric" maxLength={20} value={nisn} onChange={(e) => setNisn(e.target.value.replace(/\D/g, ''))} />
+                <button className="btn btn-primary w-full" onClick={() => saveDetail(u)}>Simpan data siswa</button>
+              </div>
+              <div className="flex gap-2">
+                <button className="btn btn-ghost flex-1" onClick={() => { setPhotoFor(u.id); rowPhoto.current?.click(); }}><Camera size={16} /> {u.avatar ? 'Ganti foto' : 'Pasang foto'}</button>
+                {u.avatar && <button className="btn btn-ghost flex-1 !text-red-400" onClick={() => changePhoto(u.id, null, true)}>Hapus foto</button>}
               </div>
               <div className="flex gap-2">
                 <input className="input tracking-[0.3em]" placeholder="PIN baru" inputMode="numeric" value={resetPin} onChange={(e) => setResetPin(digits(e.target.value))} autoFocus />

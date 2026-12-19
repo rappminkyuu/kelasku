@@ -8,8 +8,8 @@ import { UserName } from './UserName';
 import { mediaUrl } from '@/lib/media';
 
 export function ProfileHeader({
-  user, stats, own = false, canInteract = true,
-}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean }) {
+  user, stats, own = false, canInteract = true, birth,
+}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean; birth?: string }) {
   return (
     <div className="relative border-b border-white/10">
       {own && <ProfileMenu user={user} />}
@@ -25,6 +25,7 @@ export function ProfileHeader({
         </div>
         <h2 className="mt-3 max-w-full text-xl font-extrabold leading-tight"><UserName user={user} badge={22} className="justify-center" /></h2>
         <p className="text-[15px] text-white/50">{handleOf(user)}</p>
+        {birth && <p className="mt-1 text-sm text-white/50">Lahir {birth}</p>}
         <ProfileSocial userId={user.id} stats={stats} own={own} canInteract={canInteract} />
         {user.bio && <p className="mt-4 max-w-sm whitespace-pre-wrap text-[15px]">{user.bio}</p>}
       </div>

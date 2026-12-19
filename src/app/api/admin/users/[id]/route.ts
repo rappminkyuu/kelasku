@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import { removeUpload } from '@/lib/files';
 import { deleteUser } from '@/lib/mutations';
 import { hashPin, validPin } from '@/lib/pin';
+import { ensureStudentColumns, validDate } from '@/lib/siswa';
 import { USERNAME_RULE, cleanUsername, usernameTaken } from '@/lib/username';
 
 // Admin: ganti nama (usn) dan/atau reset PIN akun mana pun, termasuk sesama admin
@@ -14,7 +15,26 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const hasName = typeof body.name === 'string';
   const hasPin = body.pin !== undefined;
   const hasUsername = typeof body.username === 'string';
-  if (!hasName && !hasPin && !hasUsername) return bad('Tidak ada yang diubah');
+  const hasDetail = ['birthDate', 'birthPlace', 'gender', 'nis', 'nisn'].some((k) => body[k] !== undefined);
+  if (!hasName && !hasPin && !hasUsername && !hasDetail) return bad('Tidak ada yang diubah');
+
+  // Data induk siswa (tanggal lahir dkk): hanya admin yang bisa mengubah, kosong = hapus
+  if (hasDetail) {
+    await ensureStudentColumns();
+    const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+    if (body.birthDate !== undefined && body.birthDate !== '' && !validDate(body.birthDate)) return bad('Tanggal lahir tidak valid');
+    if (body.gender !== undefined && body.gender !== '' && body.gender !== 'L' && body.gender !== 'P') return bad('Jenis kelamin harus L atau P');
+    const [cur] = await sql`select to_char(birth_date, 'YYYY-MM-DD') as birth_date, birth_place, gender, nis, nisn from users where id = ${params.id}`;
+    if (!cur) return bad('Akun tidak ditemukan', 404);
+    const pick = <T,>(k: string, make: (v: unknown) => T, old: T) => (body[k] === undefined ? old : make(body[k]));
+    await sql`update users set
+      birth_date = ${pick('birthDate', (v) => (v ? (v as string) : null), cur.birthDate)},
+      birth_place = ${pick('birthPlace', (v) => text(v, 60), cur.birthPlace)},
+      gender = ${pick('gender', (v) => (v ? (v as string) : null), cur.gender)},
+      nis = ${pick('nis', (v) => text(v, 20), cur.nis)},
+      nisn = ${pick('nisn', (v) => text(v, 20), cur.nisn)}
+      where id = ${params.id}`;
+  }
 
   if (hasName) {
     const name = body.name.trim().slice(0, 40);

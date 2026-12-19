@@ -300,3 +300,9 @@ alter table task_done enable row level security;
 
 -- Galeri memakai tabel yang sama dengan film
 alter table films add column if not exists kind text not null default 'film';
+-- Data induk siswa (hanya admin yang mengubah). Aplikasi juga menambahkannya otomatis.
+alter table users add column if not exists birth_date date;
+alter table users add column if not exists birth_place text;
+alter table users add column if not exists gender text;
+alter table users add column if not exists nis text;
+alter table users add column if not exists nisn text;

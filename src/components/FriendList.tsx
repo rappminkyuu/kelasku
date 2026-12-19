@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { handleOf } from '@/lib/format';
 import type { PublicUser } from '@/lib/types';
+import type { StudentDetail } from '@/lib/siswa';
 import { Avatar } from './Avatar';
 import { FollowButton } from './FollowButton';
 import { UserName } from './UserName';
 
 export function FriendList({
-  users, meId, canFollow, followingIds,
-}: { users: PublicUser[]; meId: string; canFollow: boolean; followingIds: string[] }) {
+  users, meId, canFollow, followingIds, details = null,
+}: { users: PublicUser[]; meId: string; canFollow: boolean; followingIds: string[]; details?: Record<string, StudentDetail> | null }) {
   const [q, setQ] = useState('');
   const following = new Set(followingIds);
   const term = q.trim().toLowerCase().replace(/^@/, '');
@@ -30,6 +31,9 @@ export function FriendList({
             <div className="min-w-0 leading-tight">
               <UserName user={u} className="font-bold" />
               <p className="text-[15px] text-white/50">{handleOf(u)}</p>
+              {details?.[u.id]?.birthDate && (
+                <p className="text-sm text-white/40">{[details[u.id].birthPlace, details[u.id].birthDate].filter(Boolean).join(', ')}</p>
+              )}
               {u.bio && <p className="mt-1 line-clamp-2 text-[15px]">{u.bio}</p>}
             </div>
           </Link>
