@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { BirthdayPoster } from '@/components/BirthdayPoster';
 import { BottomNav } from '@/components/BottomNav';
 import { getMe } from '@/lib/auth';
 import '@fontsource-variable/plus-jakarta-sans';
@@ -26,6 +27,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className={`mx-auto min-h-dvh max-w-xl border-x border-white/10 ${me ? 'pb-32' : ''}`}>{children}</div>
         {me && <BottomNav me={me} />}
         {me && <ReplyDialog me={me} />}
+        {me && <BirthdayPoster canPost={me.role !== 'guest'} />}
         {me && me.role !== 'guest' && <PushRegistrar />}
         {me && me.role !== 'guest' && <PresencePing />}
         <NativeGalleryBridge />
