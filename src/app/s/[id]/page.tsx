@@ -15,7 +15,16 @@ const load = cache(async (id: string): Promise<Shared | null> => {
     const [p] = await sql<Shared[]>`
       select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name
       from posts p left join users u on u.id = p.author_id where p.id = ${id}`;
-    return p ?? null;
+    if (p) return p;
+    // Bukan postingan: coba Film / Galeri (fotonya = poster).
+    const [f] = await sql<{ id: string; kind: string; title: string; description: string; posterFile: string; posterW: number | null; posterH: number | null; name: string | null }[]>`
+      select f.id, f.kind, f.title, f.description, f.poster_file, f.poster_w, f.poster_h, u.name
+      from films f left join users u on u.id = f.author_id where f.id = ${id}`;
+    if (!f) return null;
+    return {
+      id: f.id, space: f.kind === 'galeri' ? 'galeri' : 'film', text: [f.title, f.description].filter(Boolean).join(' — '),
+      mediaType: 'image', mediaFile: f.posterFile, mediaW: f.posterW, mediaH: f.posterH, name: f.name,
+    };
   } catch { return null; }
 });
 
@@ -42,7 +51,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   const random = p.space === 'random';
   const isVideo = p.mediaType === 'video' && !!p.mediaFile;
   const isImage = p.mediaType === 'image' && !!p.mediaFile;
-  const title = random ? 'RANDOM PICTURE · KelasKu' : `${p.name ?? 'Seseorang'} di KelasKu`;
+  const title = random ? 'RANDOM PICTURE · KelasKu' : p.space === 'film' ? 'Film · KelasKu' : p.space === 'galeri' ? 'Galeri · KelasKu' : `${p.name ?? 'Seseorang'} di KelasKu`;
   const text = random ? '' : (p.text ?? '').replace(/\s+/g, ' ').trim();
   const description = random
     ? 'Foto kiriman rahasia di KelasKu'
@@ -77,7 +86,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
 
 export default async function SharePage({ params }: { params: { id: string } }) {
   const p = await load(params.id);
-  const href = p?.mediaType === 'video' ? `/reels?v=${params.id}` : `/post/${params.id}`;
+  const href = p?.space === 'film' ? `/film/${params.id}` : p?.space === 'galeri' ? `/galeri/${params.id}` : p?.mediaType === 'video' ? `/reels?v=${params.id}` : `/post/${params.id}`;
   return (
     <main className="grid min-h-[60vh] place-items-center px-6 text-center">
       <GoNow href={href} />

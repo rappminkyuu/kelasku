@@ -68,7 +68,11 @@ export function makeVideoThumb(file: File): Promise<Blob | null> {
     v.playsInline = true;
     v.preload = 'auto';
     v.onerror = () => done(null);
-    v.onloadeddata = () => { v.currentTime = Math.min(0.6, (v.duration || 1) / 2); };
+    // Sampul = potongan acak dari tengah video (10%–90%), seperti link TikTok.
+    v.onloadeddata = () => {
+      const d = v.duration;
+      v.currentTime = Number.isFinite(d) && d > 1 ? d * (0.1 + Math.random() * 0.8) : 0.1;
+    };
     v.onseeked = () => {
       try {
         const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
