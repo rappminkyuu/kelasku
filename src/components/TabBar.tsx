@@ -18,7 +18,7 @@ export function TabBar<T extends string>({
             aria-label={label}
             title={label}
             onClick={() => onChange(key)}
-            className={`relative flex flex-1 items-center justify-center transition-colors hover:bg-white/5 ${iconOnly ? 'py-3.5' : 'py-3.5 text-[15px] font-bold'} ${active ? 'text-white' : 'text-white/45'}`}
+            className={`relative flex min-w-0 flex-1 items-center justify-center transition-colors hover:bg-white/5 ${iconOnly ? 'py-3.5' : 'px-1 py-3.5 text-[13px] font-bold min-[380px]:text-[15px]'} ${active ? 'text-white' : 'text-white/45'}`}
           >
             {iconOnly && Icon ? (
               <>
@@ -26,7 +26,7 @@ export function TabBar<T extends string>({
                 {active && <span className="absolute bottom-0 left-1/2 h-[3px] w-14 -translate-x-1/2 rounded-full bg-white" />}
               </>
             ) : (
-              <span className="relative">
+              <span className="relative max-w-full truncate">
                 {label}
                 {active && <span className="absolute -bottom-3.5 left-0 right-0 h-1 rounded-full bg-white" />}
               </span>
