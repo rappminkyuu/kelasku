@@ -1,17 +1,22 @@
-import { CalendarCheck, Camera, Clapperboard, Hourglass, Images, Inbox, Shield } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, Hourglass, Images, Inbox, GraduationCap, History, Shield, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
 import { requireMe } from '@/lib/auth';
+import { gradDaysLeft } from '@/lib/kelulusan';
+import { countMemories } from '@/lib/memories';
 import { listPosts } from '@/lib/queries';
 import { followingIds } from '@/lib/social';
 import { listRings } from '@/lib/stories';
 
 export default async function Home() {
   const me = await requireMe();
-  const [posts, following, rings] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id)]);
+  const [posts, following, rings, memories, gradLeft] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id), countMemories().catch(() => 0), gradDaysLeft().catch(() => null)]);
   const shortcuts = [
     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster & Tugas', Icon: CalendarCheck }] : []),
+    { href: '/kelulusan', label: gradLeft === null ? 'Hitung Mundur Lulus' : gradLeft === 0 ? 'Hari Kelulusan!' : `Lulus ${gradLeft} hari lagi`, Icon: GraduationCap },
+    { href: '/kenangan', label: memories > 0 ? `Kenangan Hari Ini (${memories})` : 'Kenangan Hari Ini', Icon: History },
+    { href: '/wrapped', label: 'Kelasku Wrapped', Icon: Sparkles },
     { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
     { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
     { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },

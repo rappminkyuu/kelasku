@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     await ensureExtras();
     const [p] = await sql<{ text: string; mediaType: string | null; space: string; name: string | null }[]>`
       select p.text, p.media_type, p.space, u.name from posts p left join users u on u.id = p.author_id
-      where p.id = ${params.id} and not p.hidden and (p.expires_at is null or p.expires_at > ${Date.now()})`;
+      where p.id = ${params.id} and not p.hidden and not p.private and (p.expires_at is null or p.expires_at > ${Date.now()})`;
     if (p) {
       random = p.space === 'random';
       name = random ? 'RANDOM PICTURE' : p.name ?? 'KelasKu';

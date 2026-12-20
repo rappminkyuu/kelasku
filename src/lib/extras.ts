@@ -8,7 +8,19 @@ export function ensureExtras(): Promise<void> {
       add column if not exists space text not null default 'feed',
       add column if not exists expires_at bigint,
       add column if not exists album text,
-      add column if not exists hidden boolean not null default false`;
+      add column if not exists hidden boolean not null default false,
+      add column if not exists private boolean not null default false`;
+    // Pengumuman = space 'info'. Batasan lama (hanya 'feed'/'random') diganti supaya 'info' diterima.
+    await sql`do $$
+    declare c text;
+    begin
+      if not exists (select 1 from pg_constraint where conrelid = 'posts'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%info%') then
+        for c in select conname from pg_constraint where conrelid = 'posts'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%space%' loop
+          execute format('alter table posts drop constraint %I', c);
+        end loop;
+        alter table posts add constraint posts_space_check check (space in ('feed','random','info'));
+      end if;
+    end $$`;
     await sql`create table if not exists post_reactions (
       post_id text not null references posts(id) on delete cascade,
       user_id text not null references users(id) on delete cascade,
@@ -33,6 +45,13 @@ export function ensureExtras(): Promise<void> {
       media_h int,
       open_at bigint not null,
       created_at bigint not null)`;
+    await sql`create table if not exists post_views (
+      post_id text not null references posts(id) on delete cascade,
+      user_id text not null references users(id) on delete cascade,
+      viewed_at bigint not null,
+      primary key (post_id, user_id))`;
+    await sql`create index if not exists post_views_time_idx on post_views (viewed_at)`;
+    await sql`alter table post_views enable row level security`;
     await sql`alter table post_reactions enable row level security`;
     await sql`alter table post_reports enable row level security`;
     await sql`alter table saran enable row level security`;

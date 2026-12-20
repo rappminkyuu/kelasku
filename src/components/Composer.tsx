@@ -15,7 +15,7 @@ const DURATIONS = [
   { h: 168, label: '7 hari' },
 ];
 
-export function Composer({ me, inline = false }: { me: PublicUser; inline?: boolean }) {
+export function Composer({ me, inline = false, announce = false }: { me: PublicUser; inline?: boolean; announce?: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -55,7 +55,7 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
       const res = await fetch('/api/posts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, media, poll: pollOn ? { options: filled, hours } : undefined }),
+        body: JSON.stringify({ text, media, poll: pollOn ? { options: filled, hours } : undefined, ...(announce ? { space: 'info' } : {}) }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal memposting');
       setText('');
@@ -81,8 +81,8 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
           maxLength={MAX}
           rows={inline ? 2 : 5}
           autoFocus={!inline}
-          placeholder={pollOn ? 'Tulis pertanyaan polling…' : 'Ada kabar apa di kelas?'}
-          aria-label="Isi postingan"
+          placeholder={pollOn ? 'Tulis pertanyaan polling…' : announce ? 'Tulis pengumuman untuk kelas…' : 'Ada kabar apa di kelas?'}
+          aria-label={announce ? 'Isi pengumuman' : 'Isi postingan'}
           className="w-full resize-none bg-transparent pt-2 text-xl outline-none placeholder:text-white/40"
         />
 
@@ -158,16 +158,16 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
         )}
 
         <div className="flex items-center gap-2 border-t border-white/10 pt-2">
-          <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); if (e.target.files?.[0]) setPollOn(false); }} />
-          <button type="button" disabled={busy || pollOn} onClick={() => input.current?.click()} aria-label="Tambah foto atau video" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
+          <input ref={input} type="file" accept={announce ? 'image/*' : 'image/*,video/*'} hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); if (e.target.files?.[0] && !announce) setPollOn(false); }} />
+          <button type="button" disabled={busy || (!announce && pollOn)} onClick={() => input.current?.click()} aria-label={announce ? 'Tambah foto' : 'Tambah foto atau video'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
             <ImagePlus size={20} />
           </button>
-          <button type="button" disabled={busy || !!file || pollOn} onClick={() => setPollOn(true)} aria-label="Buat polling" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
+          <button type="button" disabled={busy || (!announce && !!file) || pollOn} onClick={() => setPollOn(true)} aria-label="Buat polling" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
             <BarChart3 size={20} />
           </button>
           <span className="ml-auto text-sm text-white/50">{text.length > 0 && `${text.length}/${MAX}`}</span>
           <button className="btn btn-primary !py-2" disabled={!canSend}>
-            {busy ? 'Mengirim…' : 'Posting'}
+            {busy ? 'Mengirim…' : announce ? 'Umumkan' : 'Posting'}
           </button>
         </div>
         {error && <p className="mt-2 text-sm text-red-400">{error}</p>}

@@ -1,6 +1,7 @@
 'use client';
-import { Eye, Megaphone } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { PostView } from '@/lib/queries';
 import type { PublicUser } from '@/lib/types';
@@ -9,9 +10,11 @@ import { Composer } from './Composer';
 import { PostCard } from './PostCard';
 import { TabBar } from './TabBar';
 
-type Tab = 'new' | 'top' | 'following' | 'info';
+type Tab = 'new' | 'top' | 'following';
+type TabKey = Tab | 'info';
 
 export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostView[]; followingIds: string[] }) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>('new');
 
   const list = useMemo(() => {
@@ -23,7 +26,6 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
       const ids = new Set(followingIds);
       return posts.filter((p) => ids.has(p.author.id));
     }
-    if (tab === 'info') return posts.filter((p) => p.author.role === 'admin');
     return posts;
   }, [tab, posts, followingIds]);
 
@@ -31,7 +33,6 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
     new: 'Belum ada postingan.',
     top: 'Belum ada postingan yang ramai.',
     following: followingIds.length ? 'Orang yang kamu ikuti belum posting apa-apa.' : 'Kamu belum mengikuti siapa pun. Cari teman di tab Teman lalu tap Ikuti.',
-    info: 'Belum ada pengumuman dari admin.',
   }[tab];
 
   return (
@@ -44,7 +45,7 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
           <img src="/logo.png" alt="KelasKu" className="h-9 w-auto" />
           <span className="w-8" />
         </div>
-        <TabBar<Tab>
+        <TabBar<TabKey>
           tabs={[
             { key: 'new', label: 'Terbaru' },
             { key: 'top', label: 'Ramai' },
@@ -52,7 +53,7 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
             { key: 'info', label: 'Pengumuman' },
           ]}
           value={tab}
-          onChange={setTab}
+          onChange={(k) => (k === 'info' ? router.push('/pengumuman') : setTab(k))}
         />
       </div>
 
@@ -67,7 +68,6 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
 
       {list.length === 0 ? (
         <div className="flex flex-col items-center px-6 py-20 text-center text-white/50">
-          {tab === 'info' && <Megaphone size={28} className="mb-3" />}
           <p>{empty}</p>
           {me.role !== 'guest' && tab === 'new' && <p className="mt-1">Tulis yang pertama di atas.</p>}
         </div>

@@ -2,13 +2,15 @@ import { bad, ok } from '@/lib/api';
 import { recordLikeActivity, removeLikeActivity } from '@/lib/activity';
 import { getMe } from '@/lib/auth';
 import { sql } from '@/lib/db';
+import { ensureExtras } from '@/lib/extras';
 import { pushLike } from '@/lib/push';
 
 export async function POST(_: Request, { params }: { params: { id: string } }) {
   const me = await getMe();
   if (!me) return bad('Belum login', 401);
 
-  const [p] = await sql`select 1 from posts where id = ${params.id}`;
+  await ensureExtras();
+  const [p] = await sql`select 1 from posts where id = ${params.id} and (not private or author_id = ${me.id})`;
   if (!p) return bad('Postingan tidak ditemukan', 404);
   const del = await sql`delete from post_likes where post_id = ${params.id} and user_id = ${me.id} returning 1`;
   if (!del.length) {

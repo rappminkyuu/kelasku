@@ -2,6 +2,7 @@
 import { Check, Heart, MessageCircle, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { trackView } from '@/lib/trackView';
 import { handleOf, timeAgo } from '@/lib/format';
 import { mediaUrl } from '@/lib/media';
 import type { PostView } from '@/lib/queries';
@@ -107,6 +108,12 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
   }, [isActive, near]);
 
   useEffect(() => { if (video.current) video.current.muted = muted; }, [muted, near]);
+  // Reel dihitung ditonton kalau tampil di layar ±1 detik.
+  useEffect(() => {
+    if (!isActive || me.role === 'guest') return;
+    const t = setTimeout(() => trackView(post.id), 1000);
+    return () => clearTimeout(t);
+  }, [isActive, post.id, me.role]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function togglePlay() {

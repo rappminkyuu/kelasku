@@ -4,7 +4,7 @@ import { Check, Download, MoreVertical, Share2, Sticker, Trash2, X } from 'lucid
 import { mediaUrl } from '@/lib/media';
 import { StickerMaker } from './StickerPanel';
 
-export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = false, onDelete }: { file: string; title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void }) {
+export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = false, onDelete, canSticker = true }: { file: string; title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }) {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState('');
@@ -52,7 +52,7 @@ export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = fals
         <button type="button" onClick={() => setMenu(v => !v)} aria-label="Menu foto" className="grid h-12 w-12 place-items-center rounded-full bg-white/15 backdrop-blur"><MoreVertical size={23}/></button>
         {menu && <div className="absolute bottom-14 right-0 min-w-52 overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 p-1 shadow-2xl">
           <button onClick={() => void share()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Share2 size={17}/> Bagikan</button>
-          <button onClick={() => void sticker()} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Sticker size={17}/> {busy ? 'Menyimpan…' : 'Jadikan stiker'}</button>
+          {canSticker && <button onClick={() => void sticker()} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Sticker size={17}/> {busy ? 'Menyimpan…' : 'Jadikan stiker'}</button>}
           <button onClick={() => void save()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Download size={17}/> Simpan ke galeri</button>
           {canDelete && <button onClick={() => void remove()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-red-400 hover:bg-white/10"><Trash2 size={17}/> Hapus</button>}
         </div>}

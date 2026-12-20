@@ -15,7 +15,9 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => null);
   if (!body) return bad('Permintaan tidak valid');
-  const space = body.space === 'random' ? 'random' : 'feed';
+  const space = body.space === 'random' ? 'random' : body.space === 'info' ? 'info' : 'feed';
+  // Pengumuman hanya boleh dibuat admin lewat halaman Pengumuman.
+  if (space === 'info' && me.role !== 'admin') return bad('Hanya admin yang bisa membuat pengumuman', 403);
   await ensureExtras();
   const text = String(body.text ?? '').trim().slice(0, 500);
   // Khusus RANDOM PICTURE: album (unggahan banyak sekaligus) dan foto yang hilang setelah 24 jam.
@@ -28,6 +30,7 @@ export async function POST(req: Request) {
   let media: Media | null = null;
   try {
     media = await checkMedia(body.media);
+    if (space === 'info' && media && media.type !== 'image') return bad('Pengumuman hanya menerima foto');
     if (space === 'random' && (!media || media.type !== 'image' || text || body.poll)) return bad('RANDOM PICTURE hanya menerima satu foto tanpa teks atau video');
   } catch (e) {
     return bad((e as Error).message);
@@ -40,7 +43,7 @@ export async function POST(req: Request) {
       .map((o: unknown) => String(o ?? '').trim().slice(0, 50))
       .filter(Boolean);
     hours = HOURS.includes(Number(body.poll.hours)) ? Number(body.poll.hours) : 24;
-    if (media) return bad('Polling tidak bisa digabung dengan foto/video');
+    if (media && space !== 'info') return bad('Polling tidak bisa digabung dengan foto/video');
     if (options.length < 2 || options.length > 4) return bad('Polling butuh 2–4 pilihan');
     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return bad('Pilihan polling tidak boleh sama');
     if (!text) return bad('Tulis pertanyaan polling di kolom postingan');

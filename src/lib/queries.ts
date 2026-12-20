@@ -16,7 +16,7 @@ export interface PollView {
 }
 export interface PostView {
   id: string;
-  space: 'feed' | 'random';
+  space: 'feed' | 'random' | 'info';
   album: string | null;
   expiresAt: number | null;
   text: string;
@@ -39,6 +39,9 @@ export interface PostView {
   reportCount: number;
   canReport: boolean;
   canModerate: boolean;
+  /** Postingan privat: hanya pemiliknya yang melihat. Like-nya tetap dihitung di profil pemilik. */
+  isPrivate: boolean;
+  canPrivate: boolean;
 }
 export interface CommentView {
   sticker: string | null;
@@ -104,14 +107,16 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
 
 /* ───────────── Postingan ───────────── */
 
-async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
+async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random' | 'info'; anySpace?: boolean; memory?: { mmdd: string; before: number } }) {
   if (o.ids && !o.ids.length) return [];
   // Migrasi ringan agar fitur RANDOM PICTURE, reaksi, laporan, dan moderasi bisa dipakai pada database lama.
   await ensureExtras();
   const isAdmin = me.role === 'admin';
   const now = Date.now();
+  // Postingan privat hanya tampil di profil sendiri atau lewat tautan langsung milik sendiri (tidak di beranda, reels, atau profil orang lain).
+  const ownerView = (!!o.authorId && o.authorId === me.id) || !!o.id;
   const rows = await sql<Row[]>`
-    select p.id, p.space, p.album, p.expires_at, p.hidden, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
       (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
@@ -121,10 +126,12 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
     from posts p left join users u on u.id = p.author_id
     where (p.expires_at is null or p.expires_at > ${now})
       ${isAdmin ? sql`` : sql`and not p.hidden`}
+      ${ownerView ? sql`and (not p.private or p.author_id = ${me.id})` : sql`and not p.private`}
       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
       ${o.id ? sql`and p.id = ${o.id}` : sql``}
       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
       ${o.video ? sql`and p.media_type = 'video'` : sql``}
+      ${o.memory ? sql`and p.created_at < ${o.memory.before} and to_char(to_timestamp((p.created_at + 25200000) / 1000.0) at time zone 'UTC', 'MM-DD') = ${o.memory.mmdd}` : sql``}
       ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
     order by p.created_at desc limit ${o.limit ?? 100}`;
   const polls = await loadPolls(me.id, rows.map((r) => r.id));
@@ -135,7 +142,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
     : [];
   return rows.map((r): PostView => ({
     id: r.id,
-    space: r.space === 'random' ? 'random' : 'feed',
+    space: r.space === 'random' ? 'random' : r.space === 'info' ? 'info' : 'feed',
     album: r.album ?? null,
     expiresAt: r.expiresAt ?? null,
     text: r.text,
@@ -156,6 +163,8 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
     reportCount: isAdmin ? r.reportCount : 0,
     canReport: me.role !== 'guest' && r.authorId !== me.id,
     canModerate: isAdmin,
+    isPrivate: !!r.private,
+    canPrivate: r.space !== 'random' && r.authorId === me.id,
   }));
 }
 
@@ -203,6 +212,11 @@ async function selectComments(me: PublicUser, o: { postId?: string; ids?: string
 }
 
 export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId, space: 'feed' });
+/** Kenangan Hari Ini: postingan beranda yang diunggah pada tanggal (bulan-hari, WIB) yang sama di tahun-tahun lalu. */
+export const listMemoryPosts = (me: PublicUser, memory: { mmdd: string; before: number }, limit = 60) => selectPosts(me, { space: 'feed', memory, limit });
+
+/** Pengumuman: hanya admin yang membuatnya (halaman /pengumuman). */
+export const listAnnouncements = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'info', limit });
 export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
 
 /** Reels = semua postingan yang berisi video, terbaru dulu. */

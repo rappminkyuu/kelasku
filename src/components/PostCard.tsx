@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, Eye, EyeOff, Flag, Heart, MessageCircle, Share, Timer } from 'lucide-react';
+import { Check, Eye, EyeOff, Flag, Heart, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -14,6 +14,7 @@ import { ReactionBar } from './ReactionBar';
 import { openReply } from './ReplyDialog';
 import { RepostButton } from './RepostButton';
 import { RichText } from './RichText';
+import { ViewTrack } from './ViewTrack';
 import { UserName } from './UserName';
 
 export function PostCard({ post, detail = false }: { post: PostView; detail?: boolean }) {
@@ -46,7 +47,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
     if (!(await confirmBox('Hapus postingan ini?'))) return;
     const res = await fetch(`/api/posts/${post.id}`, { method: 'DELETE' });
     if (res.ok) {
-      if (detail) router.replace(post.space === 'random' ? '/random-picture' : '/');
+      if (detail) router.replace(post.space === 'random' ? '/random-picture' : post.space === 'info' ? '/pengumuman' : '/');
       router.refresh();
     }
   }
@@ -66,16 +67,23 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
     if (res.ok) router.refresh();
   }
 
+  async function togglePrivate() {
+    const res = await fetch(`/api/posts/${post.id}/private`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ private: !post.isPrivate }) });
+    if (res.ok) router.refresh();
+  }
+
   const extra: MenuExtra[] = [];
+  if (post.canPrivate) extra.push({ label: post.isPrivate ? 'Jadikan publik' : 'Jadikan privat', icon: post.isPrivate ? <Unlock size={17} /> : <Lock size={17} />, onClick: togglePrivate });
   if (isRandomPicture && post.canModerate) extra.push({ label: post.hidden ? 'Tampilkan lagi' : 'Sembunyikan', icon: post.hidden ? <Eye size={17} /> : <EyeOff size={17} />, onClick: toggleHide });
   if (isRandomPicture && post.canReport) extra.push({ label: 'Laporkan foto', icon: <Flag size={17} />, onClick: report });
   const showMenu = post.canDelete || extra.length > 0;
   const menu = showMenu && <MoreMenu onDelete={post.canDelete ? remove : undefined} label="Hapus postingan" extra={extra} />;
 
-  const notes = isRandomPicture && (post.expiresAt || post.hidden || post.reportCount > 0 || notice) && (
+  const notes = (post.isPrivate || (isRandomPicture && (post.expiresAt || post.hidden || post.reportCount > 0 || notice))) && (
     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
       {notice && <span className="text-white/70">{notice}</span>}
       {post.expiresAt && <span className="flex items-center gap-1 text-white/50" suppressHydrationWarning><Timer size={13} /> Hilang {timeLeft(post.expiresAt)}</span>}
+      {post.isPrivate && <span className="flex items-center gap-1 text-white/60"><Lock size={13} /> Privat: hanya kamu yang melihat ini. Like tetap dihitung di profilmu.</span>}
       {post.hidden && <span className="flex items-center gap-1 text-amber-400"><EyeOff size={13} /> Disembunyikan (hanya admin yang melihat ini)</span>}
       {post.reportCount > 0 && <span className="flex items-center gap-1 text-amber-400"><Flag size={13} /> {post.reportCount} laporan</span>}
     </div>
@@ -98,7 +106,10 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   const avatar = isRandomPicture
     ? <img src="/random-picture-avatar.webp" alt="Secret" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
     : <Avatar user={post.author} size={detail ? 48 : 42} />;
-  const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.space === 'random' && post.media.type === 'image' ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove } : undefined} />;
+  const media = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
+        ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove, canSticker: post.canRepost }
+        : { title: post.author.name, shareUrl: `/post/${post.id}`, canSticker: post.canRepost }}
+      reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
 
   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
