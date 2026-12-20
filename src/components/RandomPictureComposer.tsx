@@ -83,7 +83,7 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
 
   const pending = items.filter(i => i.status !== 'done').length;
   return <form onSubmit={submit} className="border-b border-white/10 px-4 py-4">
-    <div className="flex items-start gap-3"><img src="/random-picture-avatar.webp" alt="Secret, someone" width={42} height={42} className="h-[42px] w-[42px] shrink-0 rounded-full object-cover"/><div className="min-w-0 flex-1">
+    <div className="flex items-start gap-3"><img src="/random-picture-avatar.webp" alt="Secret" width={42} height={42} className="h-[42px] w-[42px] shrink-0 rounded-full object-cover"/><div className="min-w-0 flex-1">
       <p className="font-bold">Bagikan foto secara acak</p><p className="text-xs text-white/45">Khusus foto. Pilih satu-satu atau banyak sekaligus (maks {MAX_FILES}). Tiap foto jadi satu postingan.</p>
       {items.length > 0 && <div className="mt-3 grid grid-cols-3 gap-2">
         {items.map(it => <div key={it.id} className="relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-white/5">

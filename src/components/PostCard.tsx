@@ -21,7 +21,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   const [count, setCount] = useState(post.likeCount);
   const [copied, setCopied] = useState(false);
   const isRandomPicture = post.space === 'random';
-  const handle = isRandomPicture ? '@secret_someone' : handleOf(post.author);
+  const handle = isRandomPicture ? '@secret' : handleOf(post.author);
   const href = isRandomPicture || post.author.id === 'gone' ? null : `/u/${post.author.id}`;
   const icon = detail ? 22 : 18;
 
@@ -62,7 +62,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   }
 
   const avatar = isRandomPicture
-    ? <img src="/random-picture-avatar.webp" alt="Secret, someone" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
+    ? <img src="/random-picture-avatar.webp" alt="Secret" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
     : <Avatar user={post.author} size={detail ? 48 : 42} />;
   const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.space === 'random' && post.media.type === 'image' ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove } : undefined} />;
   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
@@ -86,7 +86,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
         <div className="flex items-center gap-3">
           {href ? <Link href={href}>{avatar}</Link> : avatar}
           <div className="min-w-0 flex-1 leading-tight">
-            {isRandomPicture ? <span className="font-bold">Secret, someone</span> : <UserName user={post.author} className="font-bold" badge={18} />}
+            {isRandomPicture ? <span className="font-bold">Secret</span> : <UserName user={post.author} className="font-bold" badge={18} />}
             <p className="truncate text-[15px] text-white/50">{handle}</p>
           </div>
           {post.canDelete && <MoreMenu onDelete={remove} label="Hapus postingan" />}
@@ -117,12 +117,12 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
 
   return (
     <article className="flex gap-3 border-b border-white/10 px-4 py-3 transition-colors hover:bg-white/[0.02]">
-      {href ? <Link href={href} aria-label={isRandomPicture ? 'Secret, someone' : `Profil ${post.author.name}`}>{avatar}</Link> : avatar}
+      {href ? <Link href={href} aria-label={isRandomPicture ? 'Secret' : `Profil ${post.author.name}`}>{avatar}</Link> : avatar}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1 text-[15px]">
           {href
-            ? <Link href={href} className="min-w-0 max-w-[55%] font-bold hover:underline">{isRandomPicture ? 'Secret, someone' : <UserName user={post.author} />}</Link>
-            : (isRandomPicture ? <span className="max-w-[55%] truncate font-bold">Secret, someone</span> : <UserName user={post.author} className="max-w-[55%] font-bold" />)}
+            ? <Link href={href} className="min-w-0 max-w-[55%] font-bold hover:underline">{isRandomPicture ? 'Secret' : <UserName user={post.author} />}</Link>
+            : (isRandomPicture ? <span className="max-w-[55%] truncate font-bold">Secret</span> : <UserName user={post.author} className="max-w-[55%] font-bold" />)}
           <span className="min-w-0 truncate text-white/50">{handle}</span>
           <span className="text-white/50">·</span>
           <Link href={`/post/${post.id}`} className="shrink-0 text-white/50 hover:underline" suppressHydrationWarning>{timeAgo(post.createdAt)}</Link>
