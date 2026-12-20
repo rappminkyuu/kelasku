@@ -1,0 +1,1229 @@
+diff --git a/src/app/api/cron/reminders/route.ts b/src/app/api/cron/reminders/route.ts
+index 0b66d9d..65be516 100644
+--- a/src/app/api/cron/reminders/route.ts
++++ b/src/app/api/cron/reminders/route.ts
+@@ -1,5 +1,6 @@
+ import { bad, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
++import { purgeExpired } from '@/lib/extras';
+ import { notifyUsers } from '@/lib/push';
+ 
+ export const dynamic = 'force-dynamic';
+@@ -20,5 +21,6 @@ export async function GET(req: Request) {
+       sent++;
+     }
+   }
+-  return ok({ sent });
++  const purged = await purgeExpired().catch(() => 0);
++  return ok({ sent, purged });
+ }
+diff --git a/src/app/api/kapsul/[id]/route.ts b/src/app/api/kapsul/[id]/route.ts
+new file mode 100644
+index 0000000..4ebb791
+--- /dev/null
++++ b/src/app/api/kapsul/[id]/route.ts
+@@ -0,0 +1,16 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++import { removeUpload } from '@/lib/files';
++
++export async function DELETE(_: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  await ensureExtras();
++  const [k] = await sql`select author_id, media_file from kapsul where id = ${params.id}`;
++  if (!k) return bad('Kapsul tidak ditemukan', 404);
++  if (me.role !== 'admin' && k.authorId !== me.id) return bad('Bukan kapsulmu', 403);
++  await sql`delete from kapsul where id = ${params.id}`;
++  await removeUpload(k.mediaFile);
++  return ok();
++}
+diff --git a/src/app/api/kapsul/route.ts b/src/app/api/kapsul/route.ts
+new file mode 100644
+index 0000000..f786d74
+--- /dev/null
++++ b/src/app/api/kapsul/route.ts
+@@ -0,0 +1,42 @@
++import { randomUUID } from 'crypto';
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++import { checkMedia, removeUpload } from '@/lib/files';
++import type { Media } from '@/lib/types';
++
++const DAY = 86_400_000;
++
++// Buat kapsul waktu: { text, openDate: 'YYYY-MM-DD' (WIB), media? (satu foto) }. Isinya baru bisa dilihat setelah tanggal buka.
++export async function POST(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu tidak bisa membuat kapsul', 403);
++  const body = await req.json().catch(() => null);
++  if (!body) return bad('Permintaan tidak valid');
++  const text = String(body.text ?? '').trim().slice(0, 1000);
++
++  const date = String(body.openDate ?? '');
++  const openAt = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00+07:00`) : NaN;
++  const now = Date.now();
++  if (!Number.isFinite(openAt) || openAt < now + DAY / 2) return bad('Pilih tanggal buka paling cepat besok');
++  if (openAt > now + 5 * 366 * DAY) return bad('Tanggal buka maksimal 5 tahun lagi');
++
++  let media: Media | null = null;
++  try {
++    media = await checkMedia(body.media);
++    if (media && media.type !== 'image') return bad('Kapsul hanya menerima foto');
++  } catch (e) {
++    return bad((e as Error).message);
++  }
++  if (!text && !media) return bad('Tulis pesan atau pilih foto untuk kapsulnya');
++
++  await ensureExtras();
++  try {
++    await sql`insert into kapsul (id, author_id, text, media_file, media_w, media_h, open_at, created_at)
++      values (${randomUUID()}, ${me.id}, ${text}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${openAt}, ${now})`;
++  } catch (e) {
++    await removeUpload(media?.file);
++    throw e;
++  }
++  return ok();
++}
+diff --git a/src/app/api/posts/[id]/hide/route.ts b/src/app/api/posts/[id]/hide/route.ts
+new file mode 100644
+index 0000000..3324268
+--- /dev/null
++++ b/src/app/api/posts/[id]/hide/route.ts
+@@ -0,0 +1,16 @@
++import { bad, needAdmin, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++// Admin: sembunyikan / tampilkan lagi sebuah postingan. Menampilkan lagi juga menghapus laporan lamanya.
++export async function POST(req: Request, { params }: { params: { id: string } }) {
++  const me = await needAdmin();
++  if (!me) return bad('Hanya admin', 403);
++  const body = await req.json().catch(() => null);
++  const hidden = body?.hidden !== false;
++  await ensureExtras();
++  const done = await sql`update posts set hidden = ${hidden} where id = ${params.id} returning id`;
++  if (!done.length) return bad('Postingan tidak ditemukan', 404);
++  if (!hidden) await sql`delete from post_reports where post_id = ${params.id}`;
++  return ok({ hidden });
++}
+diff --git a/src/app/api/posts/[id]/react/route.ts b/src/app/api/posts/[id]/react/route.ts
+new file mode 100644
+index 0000000..ca8ee32
+--- /dev/null
++++ b/src/app/api/posts/[id]/react/route.ts
+@@ -0,0 +1,28 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++import { REACTIONS } from '@/lib/reactions';
++
++// Beri / ganti / cabut reaksi emoji. Mengirim emoji yang sama dua kali = mencabutnya.
++export async function POST(req: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Tamu tidak bisa memberi reaksi', 403);
++  const body = await req.json().catch(() => null);
++  const emoji = String(body?.emoji ?? '');
++  if (!(REACTIONS as readonly string[]).includes(emoji)) return bad('Reaksi tidak valid');
++  await ensureExtras();
++
++  const [p] = await sql`select 1 from posts where id = ${params.id} and not hidden and (expires_at is null or expires_at > ${Date.now()})`;
++  if (!p) return bad('Postingan tidak ditemukan', 404);
++
++  const [cur] = await sql`select emoji from post_reactions where post_id = ${params.id} and user_id = ${me.id}`;
++  if (cur?.emoji === emoji) {
++    await sql`delete from post_reactions where post_id = ${params.id} and user_id = ${me.id}`;
++  } else {
++    await sql`insert into post_reactions (post_id, user_id, emoji, created_at) values (${params.id}, ${me.id}, ${emoji}, ${Date.now()})
++      on conflict (post_id, user_id) do update set emoji = excluded.emoji, created_at = excluded.created_at`;
++  }
++  const rows = await sql`select emoji, count(*)::int as n from post_reactions where post_id = ${params.id} group by emoji`;
++  const [mine] = await sql`select emoji from post_reactions where post_id = ${params.id} and user_id = ${me.id}`;
++  return ok({ reactions: rows.map((r) => ({ emoji: r.emoji, count: r.n })), mine: mine?.emoji ?? null });
++}
+diff --git a/src/app/api/posts/[id]/report/route.ts b/src/app/api/posts/[id]/report/route.ts
+new file mode 100644
+index 0000000..e36ace3
+--- /dev/null
++++ b/src/app/api/posts/[id]/report/route.ts
+@@ -0,0 +1,20 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++import { AUTO_HIDE_REPORTS } from '@/lib/reactions';
++
++// Laporkan postingan. Setelah beberapa laporan dari orang berbeda, postingan otomatis disembunyikan sampai admin memeriksanya.
++export async function POST(_: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Tamu tidak bisa melapor', 403);
++  await ensureExtras();
++  const [p] = await sql`select author_id from posts where id = ${params.id}`;
++  if (!p) return bad('Postingan tidak ditemukan', 404);
++  if (p.authorId === me.id) return bad('Ini postinganmu sendiri, hapus saja kalau tidak mau ditampilkan', 400);
++
++  await sql`insert into post_reports (post_id, user_id, created_at) values (${params.id}, ${me.id}, ${Date.now()}) on conflict do nothing`;
++  const [c] = await sql`select count(*)::int as n from post_reports where post_id = ${params.id}`;
++  const hidden = c.n >= AUTO_HIDE_REPORTS;
++  if (hidden) await sql`update posts set hidden = true where id = ${params.id}`;
++  return ok({ reported: true, hidden });
++}
+diff --git a/src/app/api/posts/route.ts b/src/app/api/posts/route.ts
+index 78398b5..b2ed07f 100644
+--- a/src/app/api/posts/route.ts
++++ b/src/app/api/posts/route.ts
+@@ -1,6 +1,7 @@
+ import { randomUUID } from 'crypto';
+ import { bad, needUser, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
+ import { checkMedia, removeUpload } from '@/lib/files';
+ import type { Media } from '@/lib/types';
+ 
+@@ -15,8 +16,11 @@ export async function POST(req: Request) {
+   const body = await req.json().catch(() => null);
+   if (!body) return bad('Permintaan tidak valid');
+   const space = body.space === 'random' ? 'random' : 'feed';
+-  await sql`alter table posts add column if not exists space text not null default 'feed'`;
++  await ensureExtras();
+   const text = String(body.text ?? '').trim().slice(0, 500);
++  // Khusus RANDOM PICTURE: album (unggahan banyak sekaligus) dan foto yang hilang setelah 24 jam.
++  const album = space === 'random' && typeof body.album === 'string' && /^[\w-]{8,40}$/.test(body.album) ? body.album : null;
++  const expiresAt = space === 'random' && Number(body.expiresHours) === 24 ? Date.now() + 24 * 3600_000 : null;
+ 
+   let media: Media | null = null;
+   try {
+@@ -45,8 +49,8 @@ export async function POST(req: Request) {
+   try {
+     await sql.begin(async (tx) => {
+       await tx`
+-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space)
+-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space})`;
++        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at)
++        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt})`;
+       if (options.length) {
+         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
+         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;
+diff --git a/src/app/api/random-picture/random/route.ts b/src/app/api/random-picture/random/route.ts
+new file mode 100644
+index 0000000..a5ea71f
+--- /dev/null
++++ b/src/app/api/random-picture/random/route.ts
+@@ -0,0 +1,22 @@
++import { bad, ok } from '@/lib/api';
++import { getMe } from '@/lib/auth';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++export const dynamic = 'force-dynamic';
++
++// Satu foto RANDOM PICTURE acak. ?not=<id> supaya tidak mengulang foto yang baru tampil.
++export async function GET(req: Request) {
++  const me = await getMe();
++  if (!me) return bad('Belum login', 401);
++  await ensureExtras();
++  const not = new URL(req.url).searchParams.get('not') ?? '';
++  const [p] = await sql`
++    select id, media_file, media_w, media_h from posts
++    where space = 'random' and media_type = 'image' and not hidden
++      and (expires_at is null or expires_at > ${Date.now()})
++      ${/^[\w-]+$/.test(not) ? sql`and id <> ${not}` : sql``}
++    order by random() limit 1`;
++  if (!p) return ok({ post: null });
++  return ok({ post: { id: p.id, file: p.mediaFile, w: p.mediaW, h: p.mediaH } });
++}
+diff --git a/src/app/api/saran/[id]/route.ts b/src/app/api/saran/[id]/route.ts
+new file mode 100644
+index 0000000..75a94c4
+--- /dev/null
++++ b/src/app/api/saran/[id]/route.ts
+@@ -0,0 +1,10 @@
++import { bad, needAdmin, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++export async function DELETE(_: Request, { params }: { params: { id: string } }) {
++  if (!(await needAdmin())) return bad('Hanya admin', 403);
++  await ensureExtras();
++  await sql`delete from saran where id = ${params.id}`;
++  return ok();
++}
+diff --git a/src/app/api/saran/route.ts b/src/app/api/saran/route.ts
+new file mode 100644
+index 0000000..44e6d33
+--- /dev/null
++++ b/src/app/api/saran/route.ts
+@@ -0,0 +1,16 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++import { randomUUID } from 'crypto';
++
++// Kotak saran anonim: harus login supaya tidak disalahgunakan orang luar, tetapi pengirimnya TIDAK disimpan.
++export async function POST(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu tidak bisa mengirim saran', 403);
++  const body = await req.json().catch(() => null);
++  const text = String(body?.text ?? '').trim().slice(0, 1000);
++  if (text.length < 3) return bad('Tulis sarannya dulu');
++  await ensureExtras();
++  await sql`insert into saran (id, text, created_at) values (${randomUUID()}, ${text}, ${Date.now()})`;
++  return ok();
++}
+diff --git a/src/app/kapsul/page.tsx b/src/app/kapsul/page.tsx
+new file mode 100644
+index 0000000..b347e36
+--- /dev/null
++++ b/src/app/kapsul/page.tsx
+@@ -0,0 +1,40 @@
++import { redirect } from 'next/navigation';
++import { Header } from '@/components/Header';
++import { KapsulCard, type KapsulItem } from '@/components/KapsulCard';
++import { KapsulForm } from '@/components/KapsulForm';
++import { requireMe } from '@/lib/auth';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++import { rowUser, userCols } from '@/lib/queries';
++
++export const dynamic = 'force-dynamic';
++
++export default async function KapsulPage() {
++  const me = await requireMe('/kapsul');
++  if (me.role === 'guest') redirect('/');
++  await ensureExtras();
++  const now = Date.now();
++  // Isi kapsul yang belum waktunya tidak pernah dikirim ke klien.
++  const rows = await sql`
++    select k.id, k.author_id, k.open_at, k.created_at, (k.open_at <= ${now}) as open,
++      case when k.open_at <= ${now} then k.text end as text,
++      case when k.open_at <= ${now} then k.media_file end as media_file,
++      case when k.open_at <= ${now} then k.media_w end as media_w,
++      case when k.open_at <= ${now} then k.media_h end as media_h,
++      ${userCols()}
++    from kapsul k left join users u on u.id = k.author_id
++    order by (k.open_at <= ${now}) desc, case when k.open_at <= ${now} then -k.open_at else k.open_at end limit 200`;
++  const items: KapsulItem[] = rows.map((r) => ({
++    id: r.id, authorId: r.authorId, text: r.text ?? null, mediaFile: r.mediaFile ?? null, mediaW: r.mediaW ?? null, mediaH: r.mediaH ?? null,
++    openAt: r.openAt, createdAt: r.createdAt, open: r.open, author: rowUser(r),
++  }));
++  return (
++    <>
++      <Header title="Kapsul Waktu" back />
++      <KapsulForm />
++      {items.length
++        ? items.map((k) => <KapsulCard key={k.id} k={k} canDelete={me.role === 'admin' || k.authorId === me.id} />)
++        : <p className="px-6 py-16 text-center text-sm text-white/45">Belum ada kapsul. Buat yang pertama untuk dibuka di masa depan.</p>}
++    </>
++  );
++}
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index b2b99b7..72ef966 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -1,4 +1,4 @@
+-import { CalendarCheck, Camera, Clapperboard, Images, Shield } from 'lucide-react';
++import { CalendarCheck, Camera, Clapperboard, Hourglass, Images, Inbox, Shield } from 'lucide-react';
+ import Link from 'next/link';
+ import { Feed } from '@/components/Feed';
+ import { StoryBar } from '@/components/StoryBar';
+@@ -15,6 +15,7 @@ export default async function Home() {
+     { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
+     { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
+     { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
++    ...(me.role !== 'guest' ? [{ href: '/saran', label: 'Kotak Saran', Icon: Inbox }, { href: '/kapsul', label: 'Kapsul Waktu', Icon: Hourglass }] : []),
+     ...(me.role === 'admin' ? [{ href: '/admin', label: 'Panel Admin', Icon: Shield }] : []),
+   ];
+   return (
+diff --git a/src/app/random-picture/page.tsx b/src/app/random-picture/page.tsx
+index 53bbabd..92670bf 100644
+--- a/src/app/random-picture/page.tsx
++++ b/src/app/random-picture/page.tsx
+@@ -1,16 +1,75 @@
+-import { Camera } from 'lucide-react';
++import { Camera, ChevronLeft } from 'lucide-react';
++import Link from 'next/link';
+ import { Header } from '@/components/Header';
+ import { PostCard } from '@/components/PostCard';
+ import { RandomPictureComposer } from '@/components/RandomPictureComposer';
++import { RandomShuffle } from '@/components/RandomShuffle';
++import { albumKey, albumTitle } from '@/lib/albums';
+ import { requireMe } from '@/lib/auth';
+-import { listRandomPictures } from '@/lib/queries';
++import { purgeExpired } from '@/lib/extras';
++import { mediaUrl } from '@/lib/media';
++import { listRandomPictures, type PostView } from '@/lib/queries';
+ 
+ export const dynamic = 'force-dynamic';
+-export default async function RandomPicturePage() {
++
++const empty = (
++  <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Camera size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada foto.</p><p className="mt-1 text-sm">Jadilah yang pertama membagikan RANDOM PICTURE.</p></div>
++);
++
++function groupAlbums(posts: PostView[]) {
++  const map = new Map<string, PostView[]>();
++  for (const p of posts) {
++    const k = albumKey(p);
++    (map.get(k) ?? map.set(k, []).get(k)!).push(p);
++  }
++  return [...map.entries()].map(([key, list]) => ({ key, list, first: Math.min(...list.map((p) => p.createdAt)), last: Math.max(...list.map((p) => p.createdAt)) }))
++    .sort((a, b) => b.last - a.last);
++}
++
++export default async function RandomPicturePage({ searchParams }: { searchParams: { tab?: string; album?: string } }) {
+   const me = await requireMe('/random-picture');
+-  const posts = await listRandomPictures(me);
++  await purgeExpired().catch(() => 0); // bersihkan foto yang masa tayangnya habis
++  const inAlbum = typeof searchParams.album === 'string' && /^[\w-]+$/.test(searchParams.album) ? searchParams.album : null;
++  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : 'semua';
++  const posts = await listRandomPictures(me, tab === 'album' ? 300 : 100);
++
++  const tabLink = (href: string, label: string, active: boolean) => (
++    <Link href={href} className={`flex-1 border-b-2 py-3 text-center text-sm font-bold ${active ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}>{label}</Link>
++  );
++
++  let body;
++  if (inAlbum) {
++    const list = posts.filter((p) => albumKey(p) === inAlbum);
++    const first = list.length ? Math.min(...list.map((p) => p.createdAt)) : Date.now();
++    body = <>
++      <Link href="/random-picture?tab=album" className="flex items-center gap-1 border-b border-white/10 px-3 py-3 text-sm font-bold text-white/70 hover:text-white"><ChevronLeft size={18} /> Semua album · {albumTitle(inAlbum, first)} ({list.length} foto)</Link>
++      {list.length ? list.map((p) => <PostCard key={p.id} post={p} />) : empty}
++    </>;
++  } else if (tab === 'album') {
++    const albums = groupAlbums(posts);
++    body = albums.length ? (
++      <div className="grid grid-cols-2 gap-3 p-3">
++        {albums.map((a) => (
++          <Link key={a.key} href={`/random-picture?album=${a.key}`} className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition active:scale-[0.97]">
++            <div className="grid aspect-square grid-cols-2 gap-px bg-black">
++              {a.list.slice(0, 4).map((p) => <img key={p.id} src={mediaUrl(p.media!.file)} alt="" loading="lazy" className="h-full w-full object-cover" />)}
++            </div>
++            <div className="px-3 py-2"><p className="truncate text-sm font-bold">{albumTitle(a.key, a.first)}</p><p className="text-xs text-white/50">{a.list.length} foto</p></div>
++          </Link>
++        ))}
++      </div>
++    ) : empty;
++  } else {
++    body = posts.length ? posts.map((p) => <PostCard key={p.id} post={p} />) : empty;
++  }
++
+   return <><Header title="RANDOM PICTURE" back />
+-    {me.role !== 'guest' && <RandomPictureComposer me={me}/>}
+-    {posts.length ? posts.map(p => <PostCard key={p.id} post={p}/>) : <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Camera size={34} className="mb-3"/><p className="font-semibold text-white/70">Belum ada foto.</p><p className="mt-1 text-sm">Jadilah yang pertama membagikan RANDOM PICTURE.</p></div>}
++    {me.role !== 'guest' && <RandomPictureComposer me={me} />}
++    <div className="border-b border-white/10 px-4 py-3"><RandomShuffle /></div>
++    <div className="flex border-b border-white/10">
++      {tabLink('/random-picture', 'Semua', tab === 'semua')}
++      {tabLink('/random-picture?tab=album', 'Album', tab === 'album')}
++    </div>
++    {body}
+   </>;
+ }
+diff --git a/src/app/saran/page.tsx b/src/app/saran/page.tsx
+new file mode 100644
+index 0000000..81ea498
+--- /dev/null
++++ b/src/app/saran/page.tsx
+@@ -0,0 +1,28 @@
++import { redirect } from 'next/navigation';
++import { Header } from '@/components/Header';
++import { SaranForm } from '@/components/SaranForm';
++import { SaranInbox, type SaranItem } from '@/components/SaranInbox';
++import { requireMe } from '@/lib/auth';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++export const dynamic = 'force-dynamic';
++
++export default async function SaranPage() {
++  const me = await requireMe('/saran');
++  if (me.role === 'guest') redirect('/');
++  await ensureExtras();
++  const items = me.role === 'admin' ? await sql<SaranItem[]>`select id, text, created_at from saran order by created_at desc limit 200` : [];
++  return (
++    <>
++      <Header title="Kotak Saran" back />
++      <SaranForm />
++      {me.role === 'admin' && (
++        <>
++          <h2 className="px-4 pt-4 text-base font-extrabold">Saran masuk ({items.length})</h2>
++          <SaranInbox items={[...items]} />
++        </>
++      )}
++    </>
++  );
++}
+diff --git a/src/components/KapsulCard.tsx b/src/components/KapsulCard.tsx
+new file mode 100644
+index 0000000..4e5051c
+--- /dev/null
++++ b/src/components/KapsulCard.tsx
+@@ -0,0 +1,48 @@
++'use client';
++import { Lock, LockOpen, Trash2 } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { confirmBox } from '@/lib/dialog';
++import { mediaUrl } from '@/lib/media';
++import type { PublicUser } from '@/lib/types';
++import { Avatar } from './Avatar';
++
++export interface KapsulItem {
++  id: string; authorId: string; text: string | null; mediaFile: string | null; mediaW: number | null; mediaH: number | null;
++  openAt: number; createdAt: number; open: boolean; author: PublicUser;
++}
++
++const fmt = (ts: number) => new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
++
++export function KapsulCard({ k, canDelete }: { k: KapsulItem; canDelete: boolean }) {
++  const router = useRouter();
++  async function remove() {
++    if (!(await confirmBox('Hapus kapsul ini? Isinya tidak bisa dikembalikan.'))) return;
++    const res = await fetch(`/api/kapsul/${k.id}`, { method: 'DELETE' });
++    if (res.ok) router.refresh();
++  }
++  const days = Math.max(1, Math.ceil((k.openAt - Date.now()) / 86_400_000));
++  return (
++    <article className="flex gap-3 border-b border-white/10 px-4 py-3">
++      <Avatar user={k.author} size={42} />
++      <div className="min-w-0 flex-1">
++        <div className="flex items-center gap-2 text-[15px]">
++          <span className="truncate font-bold">{k.author.name}</span>
++          <span className="flex shrink-0 items-center gap-1 text-xs text-white/50">{k.open ? <LockOpen size={13} /> : <Lock size={13} />} {k.open ? `dibuka ${fmt(k.openAt)}` : `terbuka ${fmt(k.openAt)}`}</span>
++          {canDelete && <button onClick={remove} aria-label="Hapus kapsul" className="-mr-2 ml-auto grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/50 hover:bg-white/10 hover:text-red-400"><Trash2 size={16} /></button>}
++        </div>
++        {k.open ? (
++          <>
++            {k.text && <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-[1.45]">{k.text}</p>}
++            {k.mediaFile && <img src={mediaUrl(k.mediaFile)} alt="Foto kapsul" loading="lazy" style={k.mediaW && k.mediaH ? { aspectRatio: `${k.mediaW} / ${k.mediaH}` } : undefined} className="mt-2 max-h-[70vh] w-full rounded-2xl border border-white/10 object-contain" />}
++            <p className="mt-2 text-xs text-white/40">Dikunci pada {fmt(k.createdAt)}</p>
++          </>
++        ) : (
++          <div className="mt-2 flex items-center gap-3 rounded-2xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-5 text-sm text-white/60">
++            <Lock size={22} className="shrink-0" />
++            <p>Kapsul ini masih terkunci. Terbuka {days} hari lagi.</p>
++          </div>
++        )}
++      </div>
++    </article>
++  );
++}
+diff --git a/src/components/KapsulForm.tsx b/src/components/KapsulForm.tsx
+new file mode 100644
+index 0000000..e4f47fe
+--- /dev/null
++++ b/src/components/KapsulForm.tsx
+@@ -0,0 +1,64 @@
++'use client';
++import { ImagePlus, Lock, X } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { useEffect, useRef, useState } from 'react';
++import { uploadMedia } from '@/lib/media';
++
++const ymd = (ms: number) => new Date(ms + 7 * 3600_000).toISOString().slice(0, 10); // tanggal WIB
++
++export function KapsulForm() {
++  const router = useRouter();
++  const input = useRef<HTMLInputElement>(null);
++  const [text, setText] = useState('');
++  const [date, setDate] = useState('');
++  const [file, setFile] = useState<File | null>(null);
++  const [preview, setPreview] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [error, setError] = useState('');
++  const [bounds, setBounds] = useState({ min: '', max: '' });
++
++  useEffect(() => {
++    const now = Date.now();
++    setBounds({ min: ymd(now + 86_400_000), max: ymd(now + 5 * 365 * 86_400_000) });
++  }, []);
++  useEffect(() => {
++    if (!file) { setPreview(''); return; }
++    const url = URL.createObjectURL(file); setPreview(url);
++    return () => URL.revokeObjectURL(url);
++  }, [file]);
++
++  async function submit(e: React.FormEvent) {
++    e.preventDefault();
++    if (busy) return;
++    if (!date) { setError('Pilih tanggal kapsul akan dibuka.'); return; }
++    if (!text.trim() && !file) { setError('Tulis pesan atau pilih foto dulu.'); return; }
++    setBusy(true); setError('');
++    try {
++      const media = file ? await uploadMedia(file, setProgress) : undefined;
++      const res = await fetch('/api/kapsul', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, openDate: date, media }) });
++      const data = await res.json().catch(() => ({}));
++      if (!res.ok) throw new Error(data.error || 'Gagal membuat kapsul');
++      setText(''); setDate(''); setFile(null); router.refresh();
++    } catch (e) { setError((e as Error).message); }
++    setBusy(false); setProgress(0);
++  }
++
++  return (
++    <form onSubmit={submit} className="border-b border-white/10 px-4 py-4">
++      <p className="font-bold">Buat kapsul waktu</p>
++      <p className="mt-0.5 text-xs text-white/45">Isinya terkunci untuk semua orang, termasuk kamu, sampai tanggal buka. Setelah itu seisi kelas bisa membacanya.</p>
++      <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={4} placeholder="Pesan untuk kelas di masa depan…" className="mt-3 w-full resize-none rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-[15px] outline-none focus:border-white/30" />
++      {preview && <div className="relative mt-2 overflow-hidden rounded-2xl border border-white/10"><img src={preview} alt="Pratinjau foto" className="max-h-64 w-full object-contain" /><button type="button" onClick={() => { setFile(null); if (input.current) input.current.value = ''; }} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/75" aria-label="Hapus foto"><X size={17} /></button></div>}
++      <input ref={input} hidden type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; if (f && !f.type.startsWith('image/')) { setError('Hanya foto yang bisa dimasukkan.'); return; } setFile(f); setError(''); }} />
++      <div className="mt-3 flex flex-wrap items-center gap-2">
++        <label className="flex items-center gap-2 text-sm text-white/70">Dibuka pada
++          <input type="date" value={date} min={bounds.min} max={bounds.max} onChange={(e) => setDate(e.target.value)} className="rounded-xl border border-white/10 bg-white/[0.04] px-2 py-1.5 text-sm outline-none [color-scheme:dark]" />
++        </label>
++        <button type="button" onClick={() => input.current?.click()} disabled={busy} className="btn btn-ghost !py-2"><ImagePlus size={16} /> Foto</button>
++        <button disabled={busy} className="btn btn-primary !py-2"><Lock size={16} /> {busy ? (file && progress < 1 ? `Mengunggah ${Math.round(progress * 100)}%` : 'Mengunci…') : 'Kunci kapsul'}</button>
++      </div>
++      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
++    </form>
++  );
++}
+diff --git a/src/components/MoreMenu.tsx b/src/components/MoreMenu.tsx
+index 6a9fe3d..16442e2 100644
+--- a/src/components/MoreMenu.tsx
++++ b/src/components/MoreMenu.tsx
+@@ -1,8 +1,11 @@
+ 'use client';
+ import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
++import type { ReactNode } from 'react';
+ import { useEffect, useRef, useState } from 'react';
+ 
+-export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit' }: { onDelete: () => void; label: string; onEdit?: () => void; editLabel?: string }) {
++export interface MenuExtra { label: string; icon: ReactNode; onClick: () => void; danger?: boolean }
++
++export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit', extra = [] }: { onDelete?: () => void; label: string; onEdit?: () => void; editLabel?: string; extra?: MenuExtra[] }) {
+   const [open, setOpen] = useState(false);
+   const ref = useRef<HTMLDivElement>(null);
+ 
+@@ -35,12 +38,23 @@ export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit' }: { onDe
+               <Pencil size={17} /> {editLabel}
+             </button>
+           )}
+-          <button
+-            onClick={() => { setOpen(false); onDelete(); }}
+-            className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-red-400 hover:bg-white/10"
+-          >
+-            <Trash2 size={17} /> {label}
+-          </button>
++          {extra.map((x) => (
++            <button
++              key={x.label}
++              onClick={() => { setOpen(false); x.onClick(); }}
++              className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold hover:bg-white/10 ${x.danger ? 'text-red-400' : ''}`}
++            >
++              {x.icon} {x.label}
++            </button>
++          ))}
++          {onDelete && (
++            <button
++              onClick={() => { setOpen(false); onDelete(); }}
++              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-red-400 hover:bg-white/10"
++            >
++              <Trash2 size={17} /> {label}
++            </button>
++          )}
+         </div>
+       )}
+     </div>
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index 34e0d98..24b39bb 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { confirmBox } from '@/lib/dialog';
+-import { Check, Heart, MessageCircle, Share } from 'lucide-react';
++import { Check, Eye, EyeOff, Flag, Heart, MessageCircle, Share, Timer } from 'lucide-react';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+ import { useState } from 'react';
+@@ -8,8 +8,9 @@ import { fullDate, handleOf, timeAgo } from '@/lib/format';
+ import type { PostView } from '@/lib/queries';
+ import { Avatar } from './Avatar';
+ import { MediaView } from './MediaView';
+-import { MoreMenu } from './MoreMenu';
++import { MoreMenu, type MenuExtra } from './MoreMenu';
+ import { PollCard } from './PollCard';
++import { ReactionBar } from './ReactionBar';
+ import { openReply } from './ReplyDialog';
+ import { RepostButton } from './RepostButton';
+ import { RichText } from './RichText';
+@@ -20,6 +21,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+   const [liked, setLiked] = useState(post.liked);
+   const [count, setCount] = useState(post.likeCount);
+   const [copied, setCopied] = useState(false);
++  const [notice, setNotice] = useState('');
+   const isRandomPicture = post.space === 'random';
+   const handle = isRandomPicture ? '@secret_someone' : handleOf(post.author);
+   const href = isRandomPicture || post.author.id === 'gone' ? null : `/u/${post.author.id}`;
+@@ -49,6 +51,39 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+     }
+   }
+ 
++  async function report() {
++    if (!(await confirmBox('Laporkan foto ini? Foto akan disembunyikan otomatis kalau dilaporkan beberapa orang.'))) return;
++    const res = await fetch(`/api/posts/${post.id}/report`, { method: 'POST' });
++    const data = await res.json().catch(() => ({}));
++    if (res.ok) {
++      setNotice(data.hidden ? 'Terima kasih. Foto disembunyikan sampai admin memeriksanya.' : 'Terima kasih, laporanmu sudah dikirim.');
++      router.refresh();
++    } else setNotice(data.error || 'Gagal melapor');
++  }
++
++  async function toggleHide() {
++    const res = await fetch(`/api/posts/${post.id}/hide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hidden: !post.hidden }) });
++    if (res.ok) router.refresh();
++  }
++
++  const extra: MenuExtra[] = [];
++  if (isRandomPicture && post.canModerate) extra.push({ label: post.hidden ? 'Tampilkan lagi' : 'Sembunyikan', icon: post.hidden ? <Eye size={17} /> : <EyeOff size={17} />, onClick: toggleHide });
++  if (isRandomPicture && post.canReport) extra.push({ label: 'Laporkan foto', icon: <Flag size={17} />, onClick: report });
++  const showMenu = post.canDelete || extra.length > 0;
++  const menu = showMenu && <MoreMenu onDelete={post.canDelete ? remove : undefined} label="Hapus postingan" extra={extra} />;
++
++  const left = post.expiresAt ? Math.max(0, post.expiresAt - Date.now()) : 0;
++  const leftText = left >= 3600_000 ? `${Math.ceil(left / 3600_000)} jam` : `${Math.max(1, Math.ceil(left / 60_000))} mnt`;
++  const notes = isRandomPicture && (post.expiresAt || post.hidden || post.reportCount > 0 || notice) && (
++    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
++      {notice && <span className="text-white/70">{notice}</span>}
++      {post.expiresAt && <span className="flex items-center gap-1 text-white/50" suppressHydrationWarning><Timer size={13} /> Hilang {leftText} lagi</span>}
++      {post.hidden && <span className="flex items-center gap-1 text-amber-400"><EyeOff size={13} /> Disembunyikan (hanya admin yang melihat ini)</span>}
++      {post.reportCount > 0 && <span className="flex items-center gap-1 text-amber-400"><Flag size={13} /> {post.reportCount} laporan</span>}
++    </div>
++  );
++  const reactions = isRandomPicture && <ReactionBar postId={post.id} reactions={post.reactions} mine={post.myReaction} canReact={post.canRepost} />;
++
+   async function share() {
+     const url = `${location.origin}/post/${post.id}`;
+     try {
+@@ -89,11 +124,13 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+             {isRandomPicture ? <span className="font-bold">Secret, someone</span> : <UserName user={post.author} className="font-bold" badge={18} />}
+             <p className="truncate text-[15px] text-white/50">{handle}</p>
+           </div>
+-          {post.canDelete && <MoreMenu onDelete={remove} label="Hapus postingan" />}
++          {menu}
+         </div>
+ 
+         {post.text && <p className="mt-3 whitespace-pre-wrap break-words text-xl leading-snug"><RichText text={post.text} /></p>}
+         {media}
++        {notes}
++        {reactions}
+         {poll}
+         <p className="mt-3 text-[15px] text-white/50">{fullDate(post.createdAt)}</p>
+ 
+@@ -126,7 +163,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+           <span className="min-w-0 truncate text-white/50">{handle}</span>
+           <span className="text-white/50">·</span>
+           <Link href={`/post/${post.id}`} className="shrink-0 text-white/50 hover:underline" suppressHydrationWarning>{timeAgo(post.createdAt)}</Link>
+-          {post.canDelete && <MoreMenu onDelete={remove} label="Hapus postingan" />}
++          {menu}
+         </div>
+ 
+         {post.text && (
+@@ -135,6 +172,8 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+           </Link>
+         )}
+         {media}
++        {notes}
++        {reactions}
+         {poll}
+ 
+         <div className="-ml-2 mt-1 flex max-w-sm justify-between">
+diff --git a/src/components/RandomPictureComposer.tsx b/src/components/RandomPictureComposer.tsx
+index 00c5851..2999694 100644
+--- a/src/components/RandomPictureComposer.tsx
++++ b/src/components/RandomPictureComposer.tsx
+@@ -1,42 +1,114 @@
+ 'use client';
+-import { ImagePlus, X } from 'lucide-react';
++import { ImagePlus, X, Check, AlertCircle, Loader2 } from 'lucide-react';
+ import { useRouter } from 'next/navigation';
+ import { useEffect, useRef, useState } from 'react';
+ import { uploadMedia } from '@/lib/media';
+ import type { PublicUser } from '@/lib/types';
+ 
++const MAX_FILES = 30;
++type Status = 'wait' | 'up' | 'done' | 'fail';
++interface Item { id: string; file: File; url: string; status: Status; progress: number; error?: string }
++
+ export function RandomPictureComposer({ me }: { me: PublicUser }) {
+   const router = useRouter();
+   const input = useRef<HTMLInputElement>(null);
+-  const [file, setFile] = useState<File | null>(null);
+-  const [preview, setPreview] = useState('');
++  const itemsRef = useRef<Item[]>([]);
++  const [items, setItems] = useState<Item[]>([]);
+   const [busy, setBusy] = useState(false);
+-  const [progress, setProgress] = useState(0);
+   const [error, setError] = useState('');
+-  useEffect(() => {
+-    if (!file) { setPreview(''); return; }
+-    const url = URL.createObjectURL(file); setPreview(url);
+-    return () => URL.revokeObjectURL(url);
+-  }, [file]);
+-  async function submit(e: React.FormEvent) {
+-    e.preventDefault(); if (!file || busy) return;
+-    if (!file.type.startsWith('image/')) { setError('Hanya foto yang bisa diunggah.'); return; }
+-    setBusy(true); setError('');
++  const [ephemeral, setEphemeral] = useState(false);
++  const albumId = useRef<string | null>(null);
++
++  const update = (next: Item[]) => { itemsRef.current = next; setItems(next); };
++  const patch = (id: string, p: Partial<Item>) => update(itemsRef.current.map(i => i.id === id ? { ...i, ...p } : i));
++
++  // Bersihkan object URL saat komponen dilepas
++  useEffect(() => () => { itemsRef.current.forEach(i => URL.revokeObjectURL(i.url)); }, []);
++
++  // Bisa pilih satu-satu (tambah terus) atau langsung banyak sekaligus
++  function addFiles(list: FileList | null) {
++    if (!list || !list.length) return;
++    setError('');
++    const current = itemsRef.current;
++    const room = MAX_FILES - current.length;
++    const picked = Array.from(list);
++    const images = picked.filter(f => f.type.startsWith('image/'));
++    const added: Item[] = images.slice(0, Math.max(room, 0)).map(file => ({
++      id: crypto.randomUUID(), file, url: URL.createObjectURL(file), status: 'wait', progress: 0,
++    }));
++    const notes: string[] = [];
++    if (images.length < picked.length) notes.push('File selain foto dilewati.');
++    if (images.length > added.length) notes.push(`Maksimal ${MAX_FILES} foto sekali kirim.`);
++    if (notes.length) setError(notes.join(' '));
++    update([...current, ...added]);
++    if (input.current) input.current.value = '';
++  }
++
++  function remove(id: string) {
++    const it = itemsRef.current.find(i => i.id === id);
++    if (!it || it.status === 'up') return;
++    URL.revokeObjectURL(it.url);
++    update(itemsRef.current.filter(i => i.id !== id));
++  }
++
++  async function sendOne(it: Item) {
++    patch(it.id, { status: 'up', progress: 0, error: undefined });
+     try {
+-      const media = await uploadMedia(file, setProgress);
+-      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media }) });
++      const media = await uploadMedia(it.file, p => patch(it.id, { progress: p }));
++      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media, album: albumId.current, expiresHours: ephemeral ? 24 : undefined }) });
+       const data = await res.json().catch(() => ({}));
+       if (!res.ok) throw new Error(data.error || 'Gagal mengunggah foto');
+-      setFile(null); router.refresh();
+-    } catch (e) { setError((e as Error).message); }
+-    setBusy(false); setProgress(0);
++      patch(it.id, { status: 'done', progress: 1 });
++    } catch (e) {
++      patch(it.id, { status: 'fail', error: (e as Error).message });
++    }
+   }
++
++  async function submit(e: React.FormEvent) {
++    e.preventDefault();
++    if (busy) return;
++    const todo = itemsRef.current.filter(i => i.status === 'wait' || i.status === 'fail');
++    if (!todo.length) return;
++    setBusy(true); setError('');
++    // Unggahan banyak sekaligus otomatis jadi satu album
++    if (!albumId.current && todo.length > 1) albumId.current = crypto.randomUUID();
++    // 3 unggahan berjalan bersamaan supaya cepat tapi tidak berat
++    const queue = [...todo];
++    const worker = async () => { for (let it = queue.shift(); it; it = queue.shift()) await sendOne(it); };
++    await Promise.all([worker(), worker(), worker()]);
++    // Foto yang berhasil dibersihkan dari daftar; yang gagal tetap ada untuk dicoba lagi
++    const left = itemsRef.current.filter(i => i.status !== 'done');
++    itemsRef.current.filter(i => i.status === 'done').forEach(i => URL.revokeObjectURL(i.url));
++    update(left);
++    if (!left.length) albumId.current = null;
++    if (left.length) setError(`${left.length} foto gagal diunggah. Tekan kirim lagi untuk mencoba ulang.`);
++    setBusy(false);
++    router.refresh();
++  }
++
++  const pending = items.filter(i => i.status !== 'done').length;
+   return <form onSubmit={submit} className="border-b border-white/10 px-4 py-4">
+     <div className="flex items-start gap-3"><img src="/random-picture-avatar.webp" alt="Secret, someone" width={42} height={42} className="h-[42px] w-[42px] shrink-0 rounded-full object-cover"/><div className="min-w-0 flex-1">
+-      <p className="font-bold">Bagikan foto secara acak</p><p className="text-xs text-white/45">Khusus foto. Tanpa video dan tanpa teks.</p>
+-      {preview && <div className="relative mt-3 overflow-hidden rounded-2xl border border-white/10"><img src={preview} alt="Pratinjau foto" className="max-h-80 w-full object-contain"/><button type="button" onClick={() => {setFile(null); if(input.current) input.current.value='';}} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/75" aria-label="Hapus pilihan"><X size={17}/></button></div>}
+-      <input ref={input} hidden type="file" accept="image/*" onChange={e => {const f=e.target.files?.[0]??null; setFile(f); setError('');}} />
+-      <div className="mt-3 flex items-center gap-2"><button type="button" onClick={() => input.current?.click()} disabled={busy} className="btn btn-ghost !py-2"><ImagePlus size={17}/> Pilih foto</button><button disabled={!file || busy} className="btn btn-primary !py-2">{busy ? `Mengunggah ${Math.round(progress*100)}%` : 'Bagikan foto'}</button></div>
++      <p className="font-bold">Bagikan foto secara acak</p><p className="text-xs text-white/45">Khusus foto. Pilih satu-satu atau banyak sekaligus (maks {MAX_FILES}). Tiap foto jadi satu postingan; kalau lebih dari satu, otomatis masuk satu album.</p>
++      {items.length > 0 && <div className="mt-3 grid grid-cols-3 gap-2">
++        {items.map(it => <div key={it.id} className="relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-white/5">
++          <img src={it.url} alt="Pratinjau foto" className="h-full w-full object-cover"/>
++          {it.status === 'up' && <div className="absolute inset-0 grid place-items-center bg-black/55 text-xs font-semibold"><span className="flex items-center gap-1"><Loader2 size={14} className="animate-spin"/>{Math.round(it.progress * 100)}%</span></div>}
++          {it.status === 'done' && <div className="absolute inset-0 grid place-items-center bg-black/55"><Check size={22}/></div>}
++          {it.status === 'fail' && <div className="absolute inset-0 grid place-items-center bg-black/65 p-1 text-center text-[10px] text-red-400" title={it.error}><span className="flex flex-col items-center"><AlertCircle size={18}/>Gagal</span></div>}
++          {it.status !== 'up' && it.status !== 'done' && <button type="button" onClick={() => remove(it.id)} className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/75" aria-label="Hapus foto"><X size={14}/></button>}
++        </div>)}
++      </div>}
++      <input ref={input} hidden multiple type="file" accept="image/*" onChange={e => addFiles(e.target.files)} />
++      <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-white/70">
++        <input type="checkbox" checked={ephemeral} onChange={e => setEphemeral(e.target.checked)} disabled={busy} className="h-4 w-4 accent-white"/>
++        Hilang otomatis setelah 24 jam
++      </label>
++      <div className="mt-3 flex flex-wrap items-center gap-2">
++        <button type="button" onClick={() => input.current?.click()} disabled={busy || items.length >= MAX_FILES} className="btn btn-ghost !py-2"><ImagePlus size={17}/> {items.length ? 'Tambah foto' : 'Pilih foto'}</button>
++        <button disabled={!pending || busy} className="btn btn-primary !py-2">{busy ? 'Mengunggah…' : pending > 1 ? `Bagikan ${pending} foto` : 'Bagikan foto'}</button>
++        {items.length > 0 && !busy && <button type="button" onClick={() => { items.forEach(i => URL.revokeObjectURL(i.url)); update([]); albumId.current = null; setError(''); }} className="text-sm text-white/50">Kosongkan</button>}
++      </div>
+       {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+     </div></div>
+   </form>;
+diff --git a/src/components/RandomShuffle.tsx b/src/components/RandomShuffle.tsx
+new file mode 100644
+index 0000000..95df57f
+--- /dev/null
++++ b/src/components/RandomShuffle.tsx
+@@ -0,0 +1,46 @@
++'use client';
++import { Shuffle, X } from 'lucide-react';
++import Link from 'next/link';
++import { useState } from 'react';
++import { mediaUrl } from '@/lib/media';
++
++interface Pick { id: string; file: string; w?: number; h?: number }
++
++/** Tombol "Foto acak": menampilkan satu foto RANDOM PICTURE secara acak, bisa diacak lagi. */
++export function RandomShuffle() {
++  const [open, setOpen] = useState(false);
++  const [pick, setPick] = useState<Pick | null>(null);
++  const [empty, setEmpty] = useState(false);
++  const [busy, setBusy] = useState(false);
++
++  async function roll() {
++    if (busy) return;
++    setBusy(true);
++    const res = await fetch(`/api/random-picture/random${pick ? `?not=${pick.id}` : ''}`, { cache: 'no-store' }).catch(() => null);
++    const data = res?.ok ? await res.json() : null;
++    if (data?.post) { setPick(data.post); setEmpty(false); }
++    else if (!pick) setEmpty(true);
++    setBusy(false);
++  }
++
++  if (!open) {
++    return <button type="button" onClick={() => { setOpen(true); roll(); }} className="btn btn-ghost !py-2"><Shuffle size={16} /> Foto acak</button>;
++  }
++  return (
++    <div className="w-full overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
++      <div className="flex items-center justify-between px-3 py-2">
++        <p className="text-sm font-bold">Foto acak</p>
++        <button type="button" onClick={() => setOpen(false)} aria-label="Tutup" className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10"><X size={17} /></button>
++      </div>
++      {empty ? <p className="px-4 pb-4 text-sm text-white/50">Belum ada foto untuk diacak.</p> : pick && (
++        <Link href={`/post/${pick.id}`} className="block bg-black">
++          <img src={mediaUrl(pick.file)} alt="Foto acak" style={pick.w && pick.h ? { aspectRatio: `${pick.w} / ${pick.h}` } : undefined} className="max-h-[70vh] w-full object-contain" />
++        </Link>
++      )}
++      <div className="flex gap-2 p-3">
++        <button type="button" onClick={roll} disabled={busy} className="btn btn-primary !py-2"><Shuffle size={16} /> {busy ? 'Mengacak…' : 'Acak lagi'}</button>
++        {pick && <Link href={`/post/${pick.id}`} className="btn btn-ghost !py-2">Buka postingan</Link>}
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/ReactionBar.tsx b/src/components/ReactionBar.tsx
+new file mode 100644
+index 0000000..7b7b157
+--- /dev/null
++++ b/src/components/ReactionBar.tsx
+@@ -0,0 +1,46 @@
++'use client';
++import { useState } from 'react';
++import { REACTIONS, type ReactionCount } from '@/lib/reactions';
++
++/** Reaksi emoji cepat untuk foto RANDOM PICTURE (satu reaksi per orang; ketuk lagi untuk mencabut). */
++export function ReactionBar({ postId, reactions, mine, canReact }: { postId: string; reactions: ReactionCount[]; mine: string | null; canReact: boolean }) {
++  const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries(reactions.map((r) => [r.emoji, r.count])));
++  const [my, setMy] = useState<string | null>(mine);
++
++  async function react(emoji: string) {
++    if (!canReact) return;
++    const prevCounts = counts, prevMy = my;
++    const next = { ...counts };
++    if (my) next[my] = Math.max(0, (next[my] ?? 1) - 1);
++    if (my !== emoji) next[emoji] = (next[emoji] ?? 0) + 1;
++    setCounts(next);
++    setMy(my === emoji ? null : emoji);
++    const res = await fetch(`/api/posts/${postId}/react`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ emoji }) }).catch(() => null);
++    if (res?.ok) {
++      const data = await res.json();
++      setCounts(Object.fromEntries((data.reactions as ReactionCount[]).map((r) => [r.emoji, r.count])));
++      setMy(data.mine);
++    } else {
++      setCounts(prevCounts);
++      setMy(prevMy);
++    }
++  }
++
++  return (
++    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Reaksi">
++      {REACTIONS.map((e) => (
++        <button
++          key={e}
++          type="button"
++          onClick={() => react(e)}
++          disabled={!canReact}
++          aria-pressed={my === e}
++          className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm transition active:scale-90 ${my === e ? 'border-white/60 bg-white/15' : 'border-white/10 bg-white/[0.04] hover:bg-white/10'} disabled:opacity-60`}
++        >
++          <span>{e}</span>
++          {!!counts[e] && <span className="text-[13px] text-white/70">{counts[e]}</span>}
++        </button>
++      ))}
++    </div>
++  );
++}
+diff --git a/src/components/SaranForm.tsx b/src/components/SaranForm.tsx
+new file mode 100644
+index 0000000..074adc0
+--- /dev/null
++++ b/src/components/SaranForm.tsx
+@@ -0,0 +1,33 @@
++'use client';
++import { Send } from 'lucide-react';
++import { useState } from 'react';
++
++export function SaranForm() {
++  const [text, setText] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
++
++  async function submit(e: React.FormEvent) {
++    e.preventDefault();
++    if (busy || text.trim().length < 3) return;
++    setBusy(true); setMsg(null);
++    const res = await fetch('/api/saran', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => null);
++    const data = await res?.json().catch(() => ({}));
++    if (res?.ok) { setText(''); setMsg({ ok: true, text: 'Terkirim. Terima kasih atas sarannya!' }); }
++    else setMsg({ ok: false, text: data?.error || 'Gagal mengirim saran' });
++    setBusy(false);
++  }
++
++  return (
++    <form onSubmit={submit} className="border-b border-white/10 px-4 py-4">
++      <p className="font-bold">Kirim saran ke admin</p>
++      <p className="mt-0.5 text-xs text-white/45">Nama pengirim tidak disimpan, jadi admin tidak bisa tahu siapa yang menulis.</p>
++      <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={5} placeholder="Tulis saran, kritik, atau unek-unekmu…" className="mt-3 w-full resize-none rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-[15px] outline-none focus:border-white/30" />
++      <div className="mt-2 flex items-center justify-between">
++        <span className="text-xs text-white/40">{text.length}/1000</span>
++        <button disabled={busy || text.trim().length < 3} className="btn btn-primary !py-2"><Send size={16} /> {busy ? 'Mengirim…' : 'Kirim'}</button>
++      </div>
++      {msg && <p className={`mt-2 text-sm ${msg.ok ? 'text-white/70' : 'text-red-400'}`}>{msg.text}</p>}
++    </form>
++  );
++}
+diff --git a/src/components/SaranInbox.tsx b/src/components/SaranInbox.tsx
+new file mode 100644
+index 0000000..2cf93cb
+--- /dev/null
++++ b/src/components/SaranInbox.tsx
+@@ -0,0 +1,31 @@
++'use client';
++import { Trash2 } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { confirmBox } from '@/lib/dialog';
++import { fullDate } from '@/lib/format';
++
++export interface SaranItem { id: string; text: string; createdAt: number }
++
++/** Kotak masuk saran (khusus admin). */
++export function SaranInbox({ items }: { items: SaranItem[] }) {
++  const router = useRouter();
++  async function remove(id: string) {
++    if (!(await confirmBox('Hapus saran ini?'))) return;
++    const res = await fetch(`/api/saran/${id}`, { method: 'DELETE' });
++    if (res.ok) router.refresh();
++  }
++  if (!items.length) return <p className="px-6 py-14 text-center text-sm text-white/45">Belum ada saran masuk.</p>;
++  return (
++    <ul>
++      {items.map((s) => (
++        <li key={s.id} className="flex gap-3 border-b border-white/10 px-4 py-3">
++          <div className="min-w-0 flex-1">
++            <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.45]">{s.text}</p>
++            <p className="mt-1 text-xs text-white/40" suppressHydrationWarning>{fullDate(s.createdAt)}</p>
++          </div>
++          <button onClick={() => remove(s.id)} aria-label="Hapus saran" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/50 hover:bg-white/10 hover:text-red-400"><Trash2 size={17} /></button>
++        </li>
++      ))}
++    </ul>
++  );
++}
+diff --git a/src/lib/albums.ts b/src/lib/albums.ts
+new file mode 100644
+index 0000000..7324df4
+--- /dev/null
++++ b/src/lib/albums.ts
+@@ -0,0 +1,8 @@
++/** Kunci album RANDOM PICTURE: album dari unggahan banyak sekaligus, atau otomatis per hari (WIB). */
++export const albumKey = (p: { album: string | null; createdAt: number }) =>
++  p.album ?? `d-${new Date(p.createdAt + 7 * 3600_000).toISOString().slice(0, 10)}`;
++
++export function albumTitle(key: string, firstAt: number): string {
++  const date = new Date(firstAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
++  return key.startsWith('d-') ? date : `Album · ${date}`;
++}
+diff --git a/src/lib/extras.ts b/src/lib/extras.ts
+new file mode 100644
+index 0000000..58c39ea
+--- /dev/null
++++ b/src/lib/extras.ts
+@@ -0,0 +1,45 @@
++import { sql } from './db';
++
++/** Migrasi ringan (sekali per instance) untuk fitur RANDOM PICTURE lanjutan, Kotak Saran, dan Kapsul Waktu. */
++let done: Promise<void> | null = null;
++export function ensureExtras(): Promise<void> {
++  return (done ??= (async () => {
++    await sql`alter table posts add column if not exists space text not null default 'feed'`;
++    await sql`alter table posts add column if not exists expires_at bigint`;
++    await sql`alter table posts add column if not exists album text`;
++    await sql`alter table posts add column if not exists hidden boolean not null default false`;
++    await sql`create table if not exists post_reactions (
++      post_id text not null references posts(id) on delete cascade,
++      user_id text not null references users(id) on delete cascade,
++      emoji text not null,
++      created_at bigint not null,
++      primary key (post_id, user_id))`;
++    await sql`create table if not exists post_reports (
++      post_id text not null references posts(id) on delete cascade,
++      user_id text not null references users(id) on delete cascade,
++      created_at bigint not null,
++      primary key (post_id, user_id))`;
++    await sql`create table if not exists saran (
++      id text primary key,
++      text text not null,
++      created_at bigint not null)`;
++    await sql`create table if not exists kapsul (
++      id text primary key,
++      author_id text not null references users(id) on delete cascade,
++      text text not null default '',
++      media_file text,
++      media_w int,
++      media_h int,
++      open_at bigint not null,
++      created_at bigint not null)`;
++  })().catch((e) => { done = null; throw e; }));
++}
++
++/** Hapus foto RANDOM PICTURE yang masa tayangnya habis (baris database + file di R2). */
++export async function purgeExpired(): Promise<number> {
++  await ensureExtras();
++  const { removeUpload } = await import('./files');
++  const gone = await sql`delete from posts where expires_at is not null and expires_at <= ${Date.now()} returning media_file`;
++  await Promise.all(gone.map((g) => removeUpload(g.mediaFile as string | null)));
++  return gone.length;
++}
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+index f6152b7..052b0a8 100644
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -1,4 +1,6 @@
+ import { ensureSeed, sql } from './db';
++import { ensureExtras } from './extras';
++import type { ReactionCount } from './reactions';
+ import { toPublic, type Media, type PublicUser } from './types';
+ 
+ /* eslint-disable @typescript-eslint/no-explicit-any */
+@@ -27,6 +29,17 @@ export interface PostView {
+   canRepost: boolean;
+   author: PublicUser;
+   canDelete: boolean;
++  /** Album (unggahan banyak sekaligus) dan masa tayang RANDOM PICTURE. */
++  album: string | null;
++  expiresAt: number | null;
++  /** Reaksi emoji (RANDOM PICTURE). */
++  reactions: ReactionCount[];
++  myReaction: string | null;
++  /** Moderasi: disembunyikan oleh admin/laporan, jumlah laporan (hanya admin yang melihat angkanya). */
++  hidden: boolean;
++  reportCount: number;
++  canReport: boolean;
++  canModerate: boolean;
+ }
+ export interface CommentView {
+   sticker: string | null;
+@@ -95,9 +108,12 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
+ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
+   if (o.ids && !o.ids.length) return [];
+   // Migrasi ringan agar fitur RANDOM PICTURE bisa dipakai pada database lama.
+-  await sql`alter table posts add column if not exists space text not null default 'feed'`;
++  await ensureExtras();
++  const isAdmin = me.role === 'admin';
++  const now = Date.now();
+   const rows = await sql<Row[]>`
+-    select p.id, p.space, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++    select p.id, p.space, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, p.album, p.expires_at, p.hidden, ${userCols()},
++      (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
+       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
+       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
+       (select count(*) from comments x where x.post_id = p.id)::int as comment_count,
+@@ -110,8 +126,15 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
+       ${o.video ? sql`and p.media_type = 'video'` : sql``}
+       ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
++      and (p.expires_at is null or p.expires_at > ${now})
++      ${isAdmin ? sql`` : sql`and not p.hidden`}
+     order by p.created_at desc limit ${o.limit ?? 100}`;
+   const polls = await loadPolls(me.id, rows.map((r) => r.id));
++  const randomIds = rows.filter((r) => r.space === 'random').map((r) => r.id as string);
++  const reacts = randomIds.length
++    ? await sql<Row[]>`select post_id, emoji, count(*)::int as n, bool_or(user_id = ${me.id}) as mine
++        from post_reactions where post_id in ${sql(randomIds)} group by post_id, emoji`
++    : [];
+   return rows.map((r): PostView => ({
+     id: r.id,
+     space: r.space === 'random' ? 'random' : 'feed',
+@@ -127,6 +150,14 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+     canRepost: me.role !== 'guest',
+     author: rowUser(r),
+     canDelete: me.role === 'admin' || r.authorId === me.id,
++    album: r.album ?? null,
++    expiresAt: r.expiresAt ?? null,
++    reactions: reacts.filter((x) => x.postId === r.id).map((x) => ({ emoji: x.emoji as string, count: x.n as number })),
++    myReaction: reacts.find((x) => x.postId === r.id && x.mine)?.emoji ?? null,
++    hidden: !!r.hidden,
++    reportCount: isAdmin ? r.reportCount : 0,
++    canReport: me.role !== 'guest' && r.authorId !== me.id,
++    canModerate: isAdmin,
+   }));
+ }
+ 
+@@ -174,7 +205,7 @@ async function selectComments(me: PublicUser, o: { postId?: string; ids?: string
+ }
+ 
+ export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId, space: 'feed' });
+-export const listRandomPictures = (me: PublicUser) => selectPosts(me, { space: 'random', limit: 100 });
++export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
+ 
+ /** Reels = semua postingan yang berisi video, terbaru dulu. */
+ export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
+diff --git a/src/lib/reactions.ts b/src/lib/reactions.ts
+new file mode 100644
+index 0000000..20876c5
+--- /dev/null
++++ b/src/lib/reactions.ts
+@@ -0,0 +1,7 @@
++/** Daftar reaksi emoji untuk RANDOM PICTURE (aman dipakai di klien dan server). */
++export const REACTIONS = ['❤️', '😂', '🔥', '😮', '👏'] as const;
++export type ReactionEmoji = (typeof REACTIONS)[number];
++export interface ReactionCount { emoji: string; count: number }
++
++/** Jumlah laporan yang membuat foto otomatis disembunyikan sampai admin memeriksanya. */
++export const AUTO_HIDE_REPORTS = 3;
+diff --git a/supabase/fitur-random-saran-kapsul.sql b/supabase/fitur-random-saran-kapsul.sql
+new file mode 100644
+index 0000000..a591f30
+--- /dev/null
++++ b/supabase/fitur-random-saran-kapsul.sql
+@@ -0,0 +1,8 @@
++-- Opsional: aplikasi membuat semua ini otomatis saat dibuka (src/lib/extras.ts). Jalankan manual hanya kalau mau.
++alter table posts add column if not exists expires_at bigint;
++alter table posts add column if not exists album text;
++alter table posts add column if not exists hidden boolean not null default false;
++create table if not exists post_reactions (post_id text not null references posts(id) on delete cascade, user_id text not null references users(id) on delete cascade, emoji text not null, created_at bigint not null, primary key (post_id, user_id));
++create table if not exists post_reports (post_id text not null references posts(id) on delete cascade, user_id text not null references users(id) on delete cascade, created_at bigint not null, primary key (post_id, user_id));
++create table if not exists saran (id text primary key, text text not null, created_at bigint not null);
++create table if not exists kapsul (id text primary key, author_id text not null references users(id) on delete cascade, text text not null default '', media_file text, media_w int, media_h int, open_at bigint not null, created_at bigint not null);
