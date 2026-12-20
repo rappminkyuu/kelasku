@@ -1,4 +1,4 @@
-import { Camera, ChevronLeft, Laugh } from 'lucide-react';
+import { BookOpen, Camera, ChevronLeft, Ghost, Laugh } from 'lucide-react';
 import Link from 'next/link';
 import { Header } from '@/components/Header';
 import { PostCard } from '@/components/PostCard';
@@ -28,7 +28,7 @@ function groupAlbums(posts: PostView[]) {
 export default async function RandomPicturePage({ searchParams }: { searchParams: { tab?: string; album?: string } }) {
   const me = await requireMe('/random-picture');
   const inAlbum = typeof searchParams.album === 'string' && /^[\w-]+$/.test(searchParams.album) ? searchParams.album : null;
-  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : searchParams.tab === 'funny' ? 'funny' : 'semua';
+  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : searchParams.tab === 'funny' ? 'funny' : searchParams.tab === 'aib' ? 'aib' : 'semua';
   const posts = await listRandomPictures(me, tab === 'semua' ? 100 : 300);
 
   const tabLink = (href: string, label: string, active: boolean) => (
@@ -63,6 +63,11 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
     body = funny.length ? funny.map((p) => <PostCard key={p.id} post={p} />) : (
       <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Laugh size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO FUNNY.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO FUNNY" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
     );
+  } else if (tab === 'aib') {
+    const aib = posts.filter((p) => p.aib);
+    body = aib.length ? aib.map((p) => <PostCard key={p.id} post={p} />) : (
+      <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Ghost size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO AIB.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO AIB" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
+    );
   } else {
     body = posts.length ? posts.map((p) => <PostCard key={p.id} post={p} />) : empty;
   }
@@ -72,8 +77,9 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
     <div className="border-b border-white/10 px-4 py-3"><RandomShuffle /></div>
     <div className="flex border-b border-white/10">
       {tabLink('/random-picture', 'Semua', tab === 'semua')}
-      {tabLink('/random-picture?tab=album', 'Album', tab === 'album')}
       {tabLink('/random-picture?tab=funny', 'POTO FUNNY', tab === 'funny')}
+      {tabLink('/random-picture?tab=aib', 'POTO AIB', tab === 'aib')}
+      <Link href="/random-picture?tab=album" aria-label="Album" title="Album" className={`grid w-12 shrink-0 place-items-center border-b-2 ${tab === 'album' ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}><BookOpen size={20} /></Link>
     </div>
     {body}
   </>;

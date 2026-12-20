@@ -11,6 +11,7 @@ export function ensureExtras(): Promise<void> {
       add column if not exists hidden boolean not null default false,
       add column if not exists private boolean not null default false`;
     await sql`alter table posts add column if not exists funny boolean not null default false`;
+    await sql`alter table posts add column if not exists aib boolean not null default false`;
     // Pengumuman = space 'info'. Batasan lama (hanya 'feed'/'random') diganti supaya 'info' diterima.
     await sql`do $$
     declare c text;

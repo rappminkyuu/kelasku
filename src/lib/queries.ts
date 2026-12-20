@@ -44,6 +44,8 @@ export interface PostView {
   canPrivate: boolean;
   /** Foto RANDOM PICTURE yang ditandai POTO FUNNY. */
   funny: boolean;
+  /** Foto RANDOM PICTURE yang ditandai POTO AIB. */
+  aib: boolean;
 }
 export interface CommentView {
   sticker: string | null;
@@ -118,7 +120,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
   // Postingan privat hanya tampil di profil sendiri atau lewat tautan langsung milik sendiri (tidak di beranda, reels, atau profil orang lain).
   const ownerView = (!!o.authorId && o.authorId === me.id) || !!o.id;
   const rows = await sql<Row[]>`
-    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.aib, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
       (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
@@ -168,6 +170,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
     isPrivate: !!r.private,
     canPrivate: r.space !== 'random' && r.authorId === me.id,
     funny: !!r.funny,
+    aib: !!r.aib,
   }));
 }
 

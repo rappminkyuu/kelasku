@@ -18,6 +18,7 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
   const [error, setError] = useState('');
   const [ephemeral, setEphemeral] = useState(false);
   const [funny, setFunny] = useState(false);
+  const [aib, setAib] = useState(false);
 
   const update = (next: Item[]) => { itemsRef.current = next; setItems(next); };
   const patch = (id: string, p: Partial<Item>) => update(itemsRef.current.map(i => i.id === id ? { ...i, ...p } : i));
@@ -55,7 +56,7 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
     patch(it.id, { status: 'up', progress: 0, error: undefined });
     try {
       const media = await uploadMedia(it.file, p => patch(it.id, { progress: p }));
-      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media, expiresHours: ephemeral ? 24 : undefined, funny }) });
+      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media, expiresHours: ephemeral ? 24 : undefined, funny, aib }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Gagal mengunggah foto');
       patch(it.id, { status: 'done', progress: 1 });
@@ -104,6 +105,10 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
       <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-white/70">
         <input type="checkbox" checked={funny} onChange={e => setFunny(e.target.checked)} disabled={busy} className="h-4 w-4 accent-white"/>
         Tandai sebagai POTO FUNNY
+      </label>
+      <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-white/70">
+        <input type="checkbox" checked={aib} onChange={e => setAib(e.target.checked)} disabled={busy} className="h-4 w-4 accent-white"/>
+        Tandai sebagai POTO AIB
       </label>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => input.current?.click()} disabled={busy || items.length >= MAX_FILES} className="btn btn-ghost !py-2"><ImagePlus size={17}/> {items.length ? 'Tambah foto' : 'Pilih foto'}</button>
