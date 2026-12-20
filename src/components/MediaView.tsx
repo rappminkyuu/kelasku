@@ -5,15 +5,19 @@ import { mediaUrl } from '@/lib/media';
 import type { Media } from '@/lib/types';
 import { ImageLightbox } from './ImageLightbox';
 
-/** Menampilkan foto/video dengan rasio dan resolusi asli (tidak dipotong). */
+/** Menampilkan foto/video dengan rasio dan resolusi asli (tidak dipotong). `openHref` = foto jadi tautan ke halaman detail. */
 export function MediaView({
-  media, src, maxH = '75vh', className = '', lightbox, reelHref,
-}: { media: Media; src?: string; maxH?: string; className?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }; reelHref?: string }) {
+  media, src, maxH = '75vh', className = '', lightbox, reelHref, openHref,
+}: { media: Media; src?: string; maxH?: string; className?: string; openHref?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }; reelHref?: string }) {
   const url = src ?? mediaUrl(media.file);
   const ratio = media.w && media.h ? { aspectRatio: `${media.w} / ${media.h}` } : undefined;
   return (
     <div style={{ maxHeight: maxH, ...ratio }} className={`w-full overflow-hidden bg-black ${className}`}>
       {media.type === 'image' ? (
+        // Di daftar: ketuk foto = buka halaman detail (komentar di bawahnya). Di halaman detail: ketuk lagi = pratinjau penuh.
+        openHref ? <Link href={openHref} className="block h-full w-full" aria-label="Buka postingan">
+          <img src={url} alt="" loading="lazy" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />
+        </Link> :
         lightbox ? <ImageLightbox file={media.file} title={lightbox.title} shareUrl={lightbox.shareUrl} canDelete={lightbox.canDelete} onDelete={lightbox.onDelete} canSticker={lightbox.canSticker} /> :
         <a href={url} target="_blank" rel="noreferrer" className="block h-full w-full" aria-label="Buka ukuran asli">
           <img src={url} alt="" loading="lazy" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />

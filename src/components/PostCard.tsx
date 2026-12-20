@@ -109,6 +109,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   const media = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
         ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove, canSticker: post.canRepost }
         : { title: post.author.name, shareUrl: `/post/${post.id}`, canSticker: post.canRepost }}
+      openHref={!detail && post.media.type === 'image' ? `/post/${post.id}` : undefined}
       reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
 
