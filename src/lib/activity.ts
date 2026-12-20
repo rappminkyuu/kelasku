@@ -247,3 +247,12 @@ export async function markActivitiesRead(meId: string) {
   await ensureActivities();
   await sql`update users set activity_read_at = ${Date.now()} where id = ${meId}`;
 }
+
+/** Jumlah aktivitas yang belum dibuka (untuk bubble di navbar Pesan). */
+export async function activityUnread(meId: string): Promise<number> {
+  await ensureActivities();
+  const [r] = await sql<Row[]>`
+    select count(*)::int as n from activities a join users u on u.id = a.recipient_id
+    where a.recipient_id = ${meId} and a.created_at > u.activity_read_at`;
+  return (r?.n as number) ?? 0;
+}

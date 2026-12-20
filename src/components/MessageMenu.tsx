@@ -1,6 +1,6 @@
 'use client';
 import { AppleEmoji } from './AppleEmoji';
-import { Copy, Plus, Reply } from 'lucide-react';
+import { Copy, Plus, Reply, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { copyText } from '@/lib/clipboard';
 
@@ -13,7 +13,7 @@ const MORE = [
 
 /** Menu tahan-lama pada pesan: reaksi emoji, Balas, Salin. Muncul dari bawah layar seperti WhatsApp. */
 export function MessageMenu({
-  label, text, mineEmoji, onReact, onReply, onClose,
+  label, text, mineEmoji, onReact, onReply, onClose, deleted = false, canDeleteAll = false, onDelete,
 }: {
   /** Ringkasan pesan (satu baris) di atas menu. */
   label: string;
@@ -23,7 +23,13 @@ export function MessageMenu({
   onReact: (emoji: string) => void;
   onReply: () => void;
   onClose: () => void;
+  /** Pesan sudah dihapus untuk semua orang: hanya boleh disembunyikan dari tampilanku. */
+  deleted?: boolean;
+  /** Pesanku sendiri: boleh dihapus untuk semua orang. */
+  canDeleteAll?: boolean;
+  onDelete: (scope: 'me' | 'all') => void;
 }) {
+  const [asking, setAsking] = useState(false);
   const [more, setMore] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -46,6 +52,25 @@ export function MessageMenu({
       <button aria-label="Tutup" onClick={onClose} className="absolute inset-0 bg-black/70" />
       <div className="rise relative w-full max-w-xl space-y-2 rounded-t-3xl border-t border-white/10 bg-neutral-950 p-4 pb-[max(env(safe-area-inset-bottom),16px)]">
         <p className="truncate px-1 text-[13px] text-white/45">{label}</p>
+        {asking ? (
+          <div className="space-y-2">
+            <p className="px-1 text-[15px] font-bold">Hapus pesan ini?</p>
+            {canDeleteAll && !deleted && (
+              <button onClick={() => onDelete('all')} className="btn btn-ghost w-full !justify-start !text-red-400">
+                <Trash2 size={18} /> Hapus untuk semua orang
+              </button>
+            )}
+            <button onClick={() => onDelete('me')} className="btn btn-ghost w-full !justify-start !text-red-400">
+              <Trash2 size={18} /> Hapus untuk saya
+            </button>
+            <button onClick={() => setAsking(false)} className="btn btn-ghost w-full !justify-start">Batal</button>
+          </div>
+        ) : deleted ? (
+          <button onClick={() => onDelete('me')} className="btn btn-ghost w-full !justify-start !text-red-400">
+            <Trash2 size={18} /> Hapus dari tampilanku
+          </button>
+        ) : (
+        <>
         <div className="flex items-center justify-between rounded-full border border-white/10 bg-white/5 px-1.5 py-1">
           {QUICK.map(chip)}
           <button type="button" onClick={() => setMore((v) => !v)} aria-label="Emoji lainnya" aria-expanded={more} className={`grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10 ${more ? 'bg-white/10' : ''}`}>
@@ -67,6 +92,11 @@ export function MessageMenu({
           >
             <Copy size={18} /> {copied ? 'Tersalin' : 'Salin'}
           </button>
+        )}
+        <button onClick={() => setAsking(true)} className="btn btn-ghost w-full !justify-start !text-red-400">
+          <Trash2 size={18} /> Hapus
+        </button>
+        </>
         )}
       </div>
     </div>

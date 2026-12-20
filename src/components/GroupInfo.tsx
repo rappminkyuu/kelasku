@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, LogOut, Pencil, UserMinus, UserPlus, X } from 'lucide-react';
+import { Check, LogOut, Pencil, UserMinus, UserPlus, VenetianMask, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { handleOf } from '@/lib/format';
@@ -9,11 +9,12 @@ import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
 import { AvatarEditor } from './AvatarEditor';
 import { GroupAvatar } from './GroupAvatar';
+import { PresenceAvatar, PresenceText } from './PresenceDot';
 import { UserName } from './UserName';
 
 export function GroupInfo({
-  chat, meId, onClose, onChanged, onLeft,
-}: { chat: ChatInfo; meId: string; onClose: () => void; onChanged: () => void; onLeft: () => void }) {
+  chat, meId, onClose, onChanged, onLeft, onIdentity,
+}: { chat: ChatInfo; meId: string; onClose: () => void; onChanged: () => void; onLeft: () => void; onIdentity?: () => void }) {
   const owner = chat.creatorId === meId && !chat.locked;
   const [name, setName] = useState(chat.title);
   const [editing, setEditing] = useState(false);
@@ -88,6 +89,20 @@ export function GroupInfo({
 
           {error && <p className="mt-3 text-center text-sm text-red-400" role="alert">{error}</p>}
 
+          {onIdentity && (
+            <button
+              type="button"
+              onClick={onIdentity}
+              className="mt-5 flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-3 text-left hover:bg-white/[0.07]"
+            >
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10"><VenetianMask size={19} /></span>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block font-bold">Identitas Rahasia</span>
+                <span className="block truncate text-[13px] text-white/50">{chat.myAlias ? `Nama samaranmu: ${chat.myAlias}` : 'Punya nama kedua khusus di grup ini'}</span>
+              </span>
+            </button>
+          )}
+
           <div className="mt-5 flex items-center justify-between">
             <h4 className="text-sm font-bold text-white/60">Anggota</h4>
             {!chat.locked && (
@@ -131,12 +146,13 @@ export function GroupInfo({
             {chat.members.map((u) => (
               <li key={u.id} className="flex items-center gap-3 py-2">
                 <Link href={u.id === meId ? '/profile' : `/u/${u.id}`} className="flex min-w-0 flex-1 items-center gap-3">
-                  <Avatar user={u} size={40} />
+                  <PresenceAvatar user={u} size={40} />
                   <div className="min-w-0 leading-tight">
                     <UserName user={u} className="font-bold" />
                     <p className="truncate text-[13px] text-white/45">
                       {u.id === meId ? 'Kamu' : handleOf(u)}{u.id === chat.creatorId ? ' · pembuat grup' : ''}
                     </p>
+                    {u.id !== meId && <PresenceText userId={u.id} className="block truncate text-[12px]" />}
                   </div>
                 </Link>
                 {owner && u.id !== meId && (

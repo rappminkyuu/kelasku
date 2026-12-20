@@ -1,0 +1,1822 @@
+diff --git a/src/app/api/kelulusan/config/route.ts b/src/app/api/kelulusan/config/route.ts
+new file mode 100644
+index 0000000..13e686b
+--- /dev/null
++++ b/src/app/api/kelulusan/config/route.ts
+@@ -0,0 +1,15 @@
++import { bad, needAdmin, ok } from '@/lib/api';
++import { parseWib } from '@/lib/gradFormat';
++import { DEFAULT_TITLE, setConfig } from '@/lib/kelulusan';
++
++// Admin: atur tanggal & jam kelulusan (WIB) dan judul hitung mundur. Body: { title?, gradAt: "YYYY-MM-DDTHH:mm" }
++export async function PUT(req: Request) {
++  const me = await needAdmin();
++  if (!me) return bad('Hanya admin', 403);
++  const body = await req.json().catch(() => null);
++  const gradAt = parseWib(body?.gradAt);
++  if (gradAt === null) return bad('Tanggal kelulusan tidak valid');
++  const title = String(body?.title ?? '').trim().slice(0, 60) || DEFAULT_TITLE;
++  await setConfig(title, gradAt);
++  return ok();
++}
+diff --git a/src/app/api/kelulusan/dates/[id]/route.ts b/src/app/api/kelulusan/dates/[id]/route.ts
+new file mode 100644
+index 0000000..f73ecdd
+--- /dev/null
++++ b/src/app/api/kelulusan/dates/[id]/route.ts
+@@ -0,0 +1,8 @@
++import { bad, needAdmin, ok } from '@/lib/api';
++import { removeDate } from '@/lib/kelulusan';
++
++export async function DELETE(_: Request, { params }: { params: { id: string } }) {
++  const me = await needAdmin();
++  if (!me) return bad('Hanya admin', 403);
++  return (await removeDate(params.id)) ? ok() : bad('Tanggal tidak ditemukan', 404);
++}
+diff --git a/src/app/api/kelulusan/dates/route.ts b/src/app/api/kelulusan/dates/route.ts
+new file mode 100644
+index 0000000..9cd57e5
+--- /dev/null
++++ b/src/app/api/kelulusan/dates/route.ts
+@@ -0,0 +1,17 @@
++import { bad, needAdmin, ok } from '@/lib/api';
++import { parseWib } from '@/lib/gradFormat';
++import { addDate } from '@/lib/kelulusan';
++
++// Admin: tambah tanggal penting. Body: { title, date: "YYYY-MM-DD", note? }
++export async function POST(req: Request) {
++  const me = await needAdmin();
++  if (!me) return bad('Hanya admin', 403);
++  const body = await req.json().catch(() => null);
++  const title = String(body?.title ?? '').trim().slice(0, 80);
++  const note = String(body?.note ?? '').trim().slice(0, 200);
++  const at = parseWib(body?.date);
++  if (!title) return bad('Isi nama acara');
++  if (at === null) return bad('Tanggal tidak valid');
++  const r = await addDate(title, note, at);
++  return 'error' in r ? bad(r.error) : ok({ id: r.id });
++}
+diff --git a/src/app/api/kelulusan/messages/[id]/route.ts b/src/app/api/kelulusan/messages/[id]/route.ts
+new file mode 100644
+index 0000000..5195c98
+--- /dev/null
++++ b/src/app/api/kelulusan/messages/[id]/route.ts
+@@ -0,0 +1,8 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { removeMessage } from '@/lib/kelulusan';
++
++export async function DELETE(_: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  return (await removeMessage(me, params.id)) ? ok() : bad('Pesan tidak ditemukan atau bukan milikmu', 404);
++}
+diff --git a/src/app/api/kelulusan/messages/route.ts b/src/app/api/kelulusan/messages/route.ts
+new file mode 100644
+index 0000000..31d8d75
+--- /dev/null
++++ b/src/app/api/kelulusan/messages/route.ts
+@@ -0,0 +1,12 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { MAX_MESSAGE, addMessage } from '@/lib/kelulusan';
++
++// Siswa & admin: kirim pesan kenangan untuk kelas. Tamu hanya membaca.
++export async function POST(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu tidak bisa mengirim pesan kenangan', 403);
++  const body = await req.json().catch(() => null);
++  const text = String(body?.text ?? '').trim().slice(0, MAX_MESSAGE);
++  if (!text) return bad('Tulis pesanmu dulu');
++  return ok({ id: await addMessage(me.id, text) });
++}
+diff --git a/src/app/api/posts/[id]/like/route.ts b/src/app/api/posts/[id]/like/route.ts
+index 9aea6e4..e0fde80 100644
+--- a/src/app/api/posts/[id]/like/route.ts
++++ b/src/app/api/posts/[id]/like/route.ts
+@@ -2,13 +2,15 @@ import { bad, ok } from '@/lib/api';
+ import { recordLikeActivity, removeLikeActivity } from '@/lib/activity';
+ import { getMe } from '@/lib/auth';
+ import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
+ import { pushLike } from '@/lib/push';
+ 
+ export async function POST(_: Request, { params }: { params: { id: string } }) {
+   const me = await getMe();
+   if (!me) return bad('Belum login', 401);
+ 
+-  const [p] = await sql`select 1 from posts where id = ${params.id}`;
++  await ensureExtras();
++  const [p] = await sql`select 1 from posts where id = ${params.id} and (not private or author_id = ${me.id})`;
+   if (!p) return bad('Postingan tidak ditemukan', 404);
+   const del = await sql`delete from post_likes where post_id = ${params.id} and user_id = ${me.id} returning 1`;
+   if (!del.length) {
+diff --git a/src/app/api/posts/[id]/private/route.ts b/src/app/api/posts/[id]/private/route.ts
+new file mode 100644
+index 0000000..bab0907
+--- /dev/null
++++ b/src/app/api/posts/[id]/private/route.ts
+@@ -0,0 +1,15 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++// Pemilik: jadikan postingan privat / publik lagi. Like tetap tersimpan (dan tetap dihitung di profil); hilang hanya kalau postingannya dihapus.
++export async function POST(req: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  const body = await req.json().catch(() => null);
++  const priv = body?.private !== false;
++  await ensureExtras();
++  const done = await sql`update posts set private = ${priv} where id = ${params.id} and author_id = ${me.id} and space = 'feed' returning id`;
++  if (!done.length) return bad('Postingan tidak ditemukan atau bukan milikmu', 404);
++  return ok({ private: priv });
++}
+diff --git a/src/app/api/posts/[id]/view/route.ts b/src/app/api/posts/[id]/view/route.ts
+new file mode 100644
+index 0000000..6e75122
+--- /dev/null
++++ b/src/app/api/posts/[id]/view/route.ts
+@@ -0,0 +1,15 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++// Catat penonton foto/video. Satu orang dihitung sekali; penonton dari pemilik postingan sendiri tidak dihitung.
++export async function POST(_: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  await ensureExtras();
++  await sql`insert into post_views (post_id, user_id, viewed_at)
++    select ${params.id}, ${me.id}, ${Date.now()}
++    where exists (select 1 from posts where id = ${params.id} and media_type is not null and not private and author_id <> ${me.id})
++    on conflict do nothing`;
++  return ok();
++}
+diff --git a/src/app/api/posts/route.ts b/src/app/api/posts/route.ts
+index 1a07c6f..8f5ea40 100644
+--- a/src/app/api/posts/route.ts
++++ b/src/app/api/posts/route.ts
+@@ -15,7 +15,9 @@ export async function POST(req: Request) {
+ 
+   const body = await req.json().catch(() => null);
+   if (!body) return bad('Permintaan tidak valid');
+-  const space = body.space === 'random' ? 'random' : 'feed';
++  const space = body.space === 'random' ? 'random' : body.space === 'info' ? 'info' : 'feed';
++  // Pengumuman hanya boleh dibuat admin lewat halaman Pengumuman.
++  if (space === 'info' && me.role !== 'admin') return bad('Hanya admin yang bisa membuat pengumuman', 403);
+   await ensureExtras();
+   const text = String(body.text ?? '').trim().slice(0, 500);
+   // Khusus RANDOM PICTURE: album (unggahan banyak sekaligus) dan foto yang hilang setelah 24 jam.
+@@ -28,6 +30,7 @@ export async function POST(req: Request) {
+   let media: Media | null = null;
+   try {
+     media = await checkMedia(body.media);
++    if (space === 'info' && media && media.type !== 'image') return bad('Pengumuman hanya menerima foto');
+     if (space === 'random' && (!media || media.type !== 'image' || text || body.poll)) return bad('RANDOM PICTURE hanya menerima satu foto tanpa teks atau video');
+   } catch (e) {
+     return bad((e as Error).message);
+@@ -40,7 +43,7 @@ export async function POST(req: Request) {
+       .map((o: unknown) => String(o ?? '').trim().slice(0, 50))
+       .filter(Boolean);
+     hours = HOURS.includes(Number(body.poll.hours)) ? Number(body.poll.hours) : 24;
+-    if (media) return bad('Polling tidak bisa digabung dengan foto/video');
++    if (media && space !== 'info') return bad('Polling tidak bisa digabung dengan foto/video');
+     if (options.length < 2 || options.length > 4) return bad('Polling butuh 2–4 pilihan');
+     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return bad('Pilihan polling tidak boleh sama');
+     if (!text) return bad('Tulis pertanyaan polling di kolom postingan');
+diff --git a/src/app/kelulusan/page.tsx b/src/app/kelulusan/page.tsx
+new file mode 100644
+index 0000000..7e9e0ad
+--- /dev/null
++++ b/src/app/kelulusan/page.tsx
+@@ -0,0 +1,35 @@
++import { GraduationCap } from 'lucide-react';
++import { GradAdmin } from '@/components/GradAdmin';
++import { GradDates } from '@/components/GradDates';
++import { GradMessages } from '@/components/GradMessages';
++import { GraduationCountdown } from '@/components/GraduationCountdown';
++import { Header } from '@/components/Header';
++import { requireMe } from '@/lib/auth';
++import { getConfig, listDates, listMessages } from '@/lib/kelulusan';
++
++export const dynamic = 'force-dynamic';
++
++// Hitung mundur menuju kelulusan: tanggal diatur admin; tanggal penting oleh admin; pesan kenangan oleh siswa.
++export default async function KelulusanPage() {
++  const me = await requireMe('/kelulusan');
++  const [config, dates, messages] = await Promise.all([getConfig(), listDates(), listMessages(me)]);
++  const isAdmin = me.role === 'admin';
++
++  return (
++    <>
++      <Header title="Kelulusan" back />
++      {config ? (
++        <GraduationCountdown title={config.title} gradAt={config.gradAt} />
++      ) : (
++        <div className="flex flex-col items-center border-b border-white/10 px-6 py-14 text-center text-white/55">
++          <GraduationCap size={34} className="mb-3" />
++          <p className="font-bold text-white/80">Tanggal kelulusan belum diatur</p>
++          <p className="mt-1 text-sm">{isAdmin ? 'Atur tanggalnya lewat panel di bawah.' : 'Admin belum menetapkan tanggalnya.'}</p>
++        </div>
++      )}
++      {isAdmin && <GradAdmin config={config} />}
++      <GradDates dates={dates} isAdmin={isAdmin} now={Date.now()} />
++      <GradMessages me={me} messages={messages} />
++    </>
++  );
++}
+diff --git a/src/app/kenangan/page.tsx b/src/app/kenangan/page.tsx
+new file mode 100644
+index 0000000..c0a6181
+--- /dev/null
++++ b/src/app/kenangan/page.tsx
+@@ -0,0 +1,62 @@
++import { History } from 'lucide-react';
++import { Header } from '@/components/Header';
++import { PostCard } from '@/components/PostCard';
++import { requireMe } from '@/lib/auth';
++import { today } from '@/lib/memories';
++import { listMemoryPosts, type PostView } from '@/lib/queries';
++
++export const dynamic = 'force-dynamic';
++
++const WIB = 7 * 3600_000;
++
++// Kenangan Hari Ini (On This Day): postingan, foto, dan video yang diunggah pada tanggal yang sama di tahun-tahun lalu.
++export default async function KenanganPage() {
++  const me = await requireMe('/kenangan');
++  const t = today();
++  const posts = await listMemoryPosts(me, { mmdd: t.mmdd, before: t.before });
++
++  const byYear = new Map<number, PostView[]>();
++  for (const p of posts) {
++    const y = new Date(p.createdAt + WIB).getUTCFullYear();
++    byYear.set(y, [...(byYear.get(y) ?? []), p]);
++  }
++  const years = [...byYear.keys()].sort((a, b) => b - a);
++  const photos = posts.filter((p) => p.media?.type === 'image').length;
++  const videos = posts.filter((p) => p.media?.type === 'video').length;
++  const texts = posts.length - photos - videos;
++
++  return (
++    <>
++      <Header title="Kenangan Hari Ini" back />
++      <div className="border-b border-white/10 px-4 py-5">
++        <p className="text-sm font-bold uppercase tracking-[0.16em] text-white/50">{t.label}</p>
++        <h2 className="mt-1 text-2xl font-extrabold">Di hari yang sama, dulu…</h2>
++        {posts.length > 0 && (
++          <p className="mt-2 text-sm text-white/60">
++            {posts.length} kenangan: {photos} foto, {videos} video, {texts} postingan teks
++          </p>
++        )}
++      </div>
++
++      {posts.length === 0 ? (
++        <div className="flex flex-col items-center px-6 py-20 text-center text-white/50">
++          <History size={28} className="mb-3" />
++          <p>Belum ada kenangan di tanggal {t.label}.</p>
++          <p className="mt-1 text-sm">Postingan, foto, dan video yang diunggah di tanggal ini akan muncul di tahun-tahun berikutnya.</p>
++        </div>
++      ) : (
++        years.map((y) => {
++          const ago = t.year - y;
++          return (
++            <section key={y} aria-label={`${ago} tahun lalu`}>
++              <h3 className="sticky top-14 z-20 border-b border-white/10 bg-black/70 px-4 py-2.5 text-sm font-extrabold backdrop-blur-xl">
++                {ago} tahun lalu <span className="font-semibold text-white/45">· {y}</span>
++              </h3>
++              {byYear.get(y)!.map((p) => <PostCard key={p.id} post={p} />)}
++            </section>
++          );
++        })
++      )}
++    </>
++  );
++}
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index 72ef966..bc0a423 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -1,17 +1,22 @@
+-import { CalendarCheck, Camera, Clapperboard, Hourglass, Images, Inbox, Shield } from 'lucide-react';
++import { CalendarCheck, Camera, Clapperboard, Hourglass, Images, Inbox, GraduationCap, History, Shield, Sparkles } from 'lucide-react';
+ import Link from 'next/link';
+ import { Feed } from '@/components/Feed';
+ import { StoryBar } from '@/components/StoryBar';
+ import { requireMe } from '@/lib/auth';
++import { gradDaysLeft } from '@/lib/kelulusan';
++import { countMemories } from '@/lib/memories';
+ import { listPosts } from '@/lib/queries';
+ import { followingIds } from '@/lib/social';
+ import { listRings } from '@/lib/stories';
+ 
+ export default async function Home() {
+   const me = await requireMe();
+-  const [posts, following, rings] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id)]);
++  const [posts, following, rings, memories, gradLeft] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id), countMemories().catch(() => 0), gradDaysLeft().catch(() => null)]);
+   const shortcuts = [
+     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster & Tugas', Icon: CalendarCheck }] : []),
++    { href: '/kelulusan', label: gradLeft === null ? 'Hitung Mundur Lulus' : gradLeft === 0 ? 'Hari Kelulusan!' : `Lulus ${gradLeft} hari lagi`, Icon: GraduationCap },
++    { href: '/kenangan', label: memories > 0 ? `Kenangan Hari Ini (${memories})` : 'Kenangan Hari Ini', Icon: History },
++    { href: '/wrapped', label: 'Kelasku Wrapped', Icon: Sparkles },
+     { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
+     { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
+     { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
+diff --git a/src/app/pengumuman/page.tsx b/src/app/pengumuman/page.tsx
+new file mode 100644
+index 0000000..dab6f8c
+--- /dev/null
++++ b/src/app/pengumuman/page.tsx
+@@ -0,0 +1,28 @@
++import { Megaphone } from 'lucide-react';
++import { Composer } from '@/components/Composer';
++import { Header } from '@/components/Header';
++import { PostCard } from '@/components/PostCard';
++import { requireMe } from '@/lib/auth';
++import { listAnnouncements } from '@/lib/queries';
++
++export const dynamic = 'force-dynamic';
++
++// Pengumuman kelas. Hanya admin yang bisa menambah (teks, foto, polling); semua orang bisa membaca, menyukai, dan memilih di polling.
++export default async function PengumumanPage() {
++  const me = await requireMe('/pengumuman');
++  const items = await listAnnouncements(me);
++  return (
++    <>
++      <Header title="Pengumuman" back />
++      {me.role === 'admin' && <Composer me={me} inline announce />}
++      {items.length === 0 ? (
++        <div className="flex flex-col items-center px-6 py-20 text-center text-white/50">
++          <Megaphone size={28} className="mb-3" />
++          <p>Belum ada pengumuman dari admin.</p>
++        </div>
++      ) : (
++        items.map((p) => <PostCard key={p.id} post={p} />)
++      )}
++    </>
++  );
++}
+diff --git a/src/app/s/[id]/card/route.tsx b/src/app/s/[id]/card/route.tsx
+index b72a38c..bb52b15 100644
+--- a/src/app/s/[id]/card/route.tsx
++++ b/src/app/s/[id]/card/route.tsx
+@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
+     await ensureExtras();
+     const [p] = await sql<{ text: string; mediaType: string | null; space: string; name: string | null }[]>`
+       select p.text, p.media_type, p.space, u.name from posts p left join users u on u.id = p.author_id
+-      where p.id = ${params.id} and not p.hidden and (p.expires_at is null or p.expires_at > ${Date.now()})`;
++      where p.id = ${params.id} and not p.hidden and not p.private and (p.expires_at is null or p.expires_at > ${Date.now()})`;
+     if (p) {
+       random = p.space === 'random';
+       name = random ? 'RANDOM PICTURE' : p.name ?? 'KelasKu';
+diff --git a/src/app/s/[id]/page.tsx b/src/app/s/[id]/page.tsx
+index 84ff1cc..9fa21a1 100644
+--- a/src/app/s/[id]/page.tsx
++++ b/src/app/s/[id]/page.tsx
+@@ -16,7 +16,7 @@ const load = cache(async (id: string): Promise<Shared | null> => {
+     const [p] = await sql<Shared[]>`
+       select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name
+       from posts p left join users u on u.id = p.author_id
+-      where p.id = ${id} and not p.hidden and (p.expires_at is null or p.expires_at > ${Date.now()})`;
++      where p.id = ${id} and not p.hidden and not p.private and (p.expires_at is null or p.expires_at > ${Date.now()})`;
+     if (p) return p;
+     // Bukan postingan: coba Film / Galeri (fotonya = poster).
+     const [f] = await sql<{ id: string; kind: string; title: string; description: string; posterFile: string; posterW: number | null; posterH: number | null; name: string | null }[]>`
+diff --git a/src/app/wrapped/page.tsx b/src/app/wrapped/page.tsx
+new file mode 100644
+index 0000000..72a8ce7
+--- /dev/null
++++ b/src/app/wrapped/page.tsx
+@@ -0,0 +1,13 @@
++import { WrappedStory } from '@/components/WrappedStory';
++import { requireMe } from '@/lib/auth';
++import { currentYear, getWrapped } from '@/lib/wrapped';
++
++export const dynamic = 'force-dynamic';
++
++export default async function WrappedPage({ searchParams }: { searchParams: { tahun?: string } }) {
++  await requireMe('/wrapped');
++  const y = Number(searchParams.tahun);
++  const year = Number.isInteger(y) && y >= 2020 && y <= currentYear() ? y : currentYear();
++  const data = await getWrapped(year);
++  return <WrappedStory data={data} />;
++}
+diff --git a/src/components/Composer.tsx b/src/components/Composer.tsx
+index 6ff7516..a1fff63 100644
+--- a/src/components/Composer.tsx
++++ b/src/components/Composer.tsx
+@@ -15,7 +15,7 @@ const DURATIONS = [
+   { h: 168, label: '7 hari' },
+ ];
+ 
+-export function Composer({ me, inline = false }: { me: PublicUser; inline?: boolean }) {
++export function Composer({ me, inline = false, announce = false }: { me: PublicUser; inline?: boolean; announce?: boolean }) {
+   const router = useRouter();
+   const input = useRef<HTMLInputElement>(null);
+   const [text, setText] = useState('');
+@@ -55,7 +55,7 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
+       const res = await fetch('/api/posts', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify({ text, media, poll: pollOn ? { options: filled, hours } : undefined }),
++        body: JSON.stringify({ text, media, poll: pollOn ? { options: filled, hours } : undefined, ...(announce ? { space: 'info' } : {}) }),
+       });
+       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal memposting');
+       setText('');
+@@ -81,8 +81,8 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
+           maxLength={MAX}
+           rows={inline ? 2 : 5}
+           autoFocus={!inline}
+-          placeholder={pollOn ? 'Tulis pertanyaan polling…' : 'Ada kabar apa di kelas?'}
+-          aria-label="Isi postingan"
++          placeholder={pollOn ? 'Tulis pertanyaan polling…' : announce ? 'Tulis pengumuman untuk kelas…' : 'Ada kabar apa di kelas?'}
++          aria-label={announce ? 'Isi pengumuman' : 'Isi postingan'}
+           className="w-full resize-none bg-transparent pt-2 text-xl outline-none placeholder:text-white/40"
+         />
+ 
+@@ -158,16 +158,16 @@ export function Composer({ me, inline = false }: { me: PublicUser; inline?: bool
+         )}
+ 
+         <div className="flex items-center gap-2 border-t border-white/10 pt-2">
+-          <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); if (e.target.files?.[0]) setPollOn(false); }} />
+-          <button type="button" disabled={busy || pollOn} onClick={() => input.current?.click()} aria-label="Tambah foto atau video" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
++          <input ref={input} type="file" accept={announce ? 'image/*' : 'image/*,video/*'} hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); if (e.target.files?.[0] && !announce) setPollOn(false); }} />
++          <button type="button" disabled={busy || (!announce && pollOn)} onClick={() => input.current?.click()} aria-label={announce ? 'Tambah foto' : 'Tambah foto atau video'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
+             <ImagePlus size={20} />
+           </button>
+-          <button type="button" disabled={busy || !!file || pollOn} onClick={() => setPollOn(true)} aria-label="Buat polling" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
++          <button type="button" disabled={busy || (!announce && !!file) || pollOn} onClick={() => setPollOn(true)} aria-label="Buat polling" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30">
+             <BarChart3 size={20} />
+           </button>
+           <span className="ml-auto text-sm text-white/50">{text.length > 0 && `${text.length}/${MAX}`}</span>
+           <button className="btn btn-primary !py-2" disabled={!canSend}>
+-            {busy ? 'Mengirim…' : 'Posting'}
++            {busy ? 'Mengirim…' : announce ? 'Umumkan' : 'Posting'}
+           </button>
+         </div>
+         {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+diff --git a/src/components/Feed.tsx b/src/components/Feed.tsx
+index ada3215..1a30135 100644
+--- a/src/components/Feed.tsx
++++ b/src/components/Feed.tsx
+@@ -1,6 +1,7 @@
+ 'use client';
+-import { Eye, Megaphone } from 'lucide-react';
++import { Eye } from 'lucide-react';
+ import Link from 'next/link';
++import { useRouter } from 'next/navigation';
+ import { useMemo, useState } from 'react';
+ import type { PostView } from '@/lib/queries';
+ import type { PublicUser } from '@/lib/types';
+@@ -9,9 +10,11 @@ import { Composer } from './Composer';
+ import { PostCard } from './PostCard';
+ import { TabBar } from './TabBar';
+ 
+-type Tab = 'new' | 'top' | 'following' | 'info';
++type Tab = 'new' | 'top' | 'following';
++type TabKey = Tab | 'info';
+ 
+ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostView[]; followingIds: string[] }) {
++  const router = useRouter();
+   const [tab, setTab] = useState<Tab>('new');
+ 
+   const list = useMemo(() => {
+@@ -23,7 +26,6 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
+       const ids = new Set(followingIds);
+       return posts.filter((p) => ids.has(p.author.id));
+     }
+-    if (tab === 'info') return posts.filter((p) => p.author.role === 'admin');
+     return posts;
+   }, [tab, posts, followingIds]);
+ 
+@@ -31,7 +33,6 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
+     new: 'Belum ada postingan.',
+     top: 'Belum ada postingan yang ramai.',
+     following: followingIds.length ? 'Orang yang kamu ikuti belum posting apa-apa.' : 'Kamu belum mengikuti siapa pun. Cari teman di tab Teman lalu tap Ikuti.',
+-    info: 'Belum ada pengumuman dari admin.',
+   }[tab];
+ 
+   return (
+@@ -44,7 +45,7 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
+           <img src="/logo.png" alt="KelasKu" className="h-9 w-auto" />
+           <span className="w-8" />
+         </div>
+-        <TabBar<Tab>
++        <TabBar<TabKey>
+           tabs={[
+             { key: 'new', label: 'Terbaru' },
+             { key: 'top', label: 'Ramai' },
+@@ -52,7 +53,7 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
+             { key: 'info', label: 'Pengumuman' },
+           ]}
+           value={tab}
+-          onChange={setTab}
++          onChange={(k) => (k === 'info' ? router.push('/pengumuman') : setTab(k))}
+         />
+       </div>
+ 
+@@ -67,7 +68,6 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
+ 
+       {list.length === 0 ? (
+         <div className="flex flex-col items-center px-6 py-20 text-center text-white/50">
+-          {tab === 'info' && <Megaphone size={28} className="mb-3" />}
+           <p>{empty}</p>
+           {me.role !== 'guest' && tab === 'new' && <p className="mt-1">Tulis yang pertama di atas.</p>}
+         </div>
+diff --git a/src/components/GradAdmin.tsx b/src/components/GradAdmin.tsx
+new file mode 100644
+index 0000000..e728931
+--- /dev/null
++++ b/src/components/GradAdmin.tsx
+@@ -0,0 +1,60 @@
++'use client';
++import { CalendarPlus, Save } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { useState } from 'react';
++import { toInputValue } from '@/lib/gradFormat';
++
++/** Panel admin: atur tanggal kelulusan dan tambah tanggal penting. */
++export function GradAdmin({ config }: { config: { title: string; gradAt: number } | null }) {
++  const router = useRouter();
++  const [title, setTitle] = useState(config?.title ?? 'Kelulusan Kelas');
++  const [gradAt, setGradAt] = useState(config ? toInputValue(config.gradAt) : '');
++  const [evTitle, setEvTitle] = useState('');
++  const [evDate, setEvDate] = useState('');
++  const [evNote, setEvNote] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [msg, setMsg] = useState('');
++
++  async function call(url: string, method: string, body: object, okMsg: string) {
++    setBusy(true); setMsg('');
++    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
++    const data = await res?.json().catch(() => ({}));
++    setBusy(false);
++    if (res?.ok) { setMsg(okMsg); router.refresh(); return true; }
++    setMsg(data?.error ?? 'Gagal menyimpan');
++    return false;
++  }
++
++  return (
++    <details open={!config} className="border-b border-white/10 px-4 py-3">
++      <summary className="cursor-pointer text-sm font-bold text-white/80">Atur hitung mundur (admin)</summary>
++      <div className="mt-3 space-y-5">
++        <form
++          onSubmit={(e) => { e.preventDefault(); void call('/api/kelulusan/config', 'PUT', { title, gradAt }, 'Tanggal kelulusan disimpan'); }}
++          className="space-y-2"
++        >
++          <label className="block text-xs font-bold uppercase tracking-wide text-white/50">Judul</label>
++          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} className="input" aria-label="Judul hitung mundur" />
++          <label className="block text-xs font-bold uppercase tracking-wide text-white/50">Tanggal & jam kelulusan (WIB)</label>
++          <input type="datetime-local" value={gradAt} onChange={(e) => setGradAt(e.target.value)} required className="input" aria-label="Tanggal kelulusan" />
++          <button className="btn btn-primary" disabled={busy || !gradAt}><Save size={16} /> Simpan tanggal</button>
++        </form>
++
++        <form
++          onSubmit={async (e) => {
++            e.preventDefault();
++            if (await call('/api/kelulusan/dates', 'POST', { title: evTitle, date: evDate, note: evNote }, 'Tanggal penting ditambahkan')) { setEvTitle(''); setEvDate(''); setEvNote(''); }
++          }}
++          className="space-y-2"
++        >
++          <label className="block text-xs font-bold uppercase tracking-wide text-white/50">Tambah tanggal penting</label>
++          <input value={evTitle} onChange={(e) => setEvTitle(e.target.value)} maxLength={80} placeholder="Contoh: Ujian Akhir, Foto Kelas, Prom Night" className="input" aria-label="Nama acara" />
++          <input type="date" value={evDate} onChange={(e) => setEvDate(e.target.value)} className="input" aria-label="Tanggal acara" />
++          <input value={evNote} onChange={(e) => setEvNote(e.target.value)} maxLength={200} placeholder="Catatan (opsional)" className="input" aria-label="Catatan" />
++          <button className="btn btn-ghost" disabled={busy || !evTitle.trim() || !evDate}><CalendarPlus size={16} /> Tambah</button>
++        </form>
++        {msg && <p role="status" className="text-sm text-white/70">{msg}</p>}
++      </div>
++    </details>
++  );
++}
+diff --git a/src/components/GradDates.tsx b/src/components/GradDates.tsx
+new file mode 100644
+index 0000000..c8d844d
+--- /dev/null
++++ b/src/components/GradDates.tsx
+@@ -0,0 +1,58 @@
++'use client';
++import { CalendarDays, Trash2 } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { confirmBox } from '@/lib/dialog';
++import { daysUntil, shortDate } from '@/lib/gradFormat';
++import type { GradDate } from '@/lib/kelulusan';
++
++function badge(d: number) {
++  if (d === 0) return { text: 'Hari ini', cls: 'bg-white text-black' };
++  if (d > 0) return { text: `H-${d}`, cls: 'bg-white/15 text-white' };
++  return { text: 'Selesai', cls: 'bg-white/5 text-white/40' };
++}
++
++export function GradDates({ dates, isAdmin, now }: { dates: GradDate[]; isAdmin: boolean; now: number }) {
++  const router = useRouter();
++  const nextId = dates.find((d) => daysUntil(d.at, now) >= 0)?.id;
++
++  async function remove(d: GradDate) {
++    if (!(await confirmBox(`Hapus tanggal "${d.title}"?`))) return;
++    const res = await fetch(`/api/kelulusan/dates/${d.id}`, { method: 'DELETE' });
++    if (res.ok) router.refresh();
++  }
++
++  return (
++    <section aria-label="Tanggal penting" className="border-b border-white/10 px-4 py-5">
++      <h3 className="mb-3 flex items-center gap-2 text-lg font-extrabold"><CalendarDays size={19} /> Tanggal penting</h3>
++      {dates.length === 0 ? (
++        <p className="text-sm text-white/50">Belum ada tanggal penting.{isAdmin ? ' Tambahkan lewat panel di atas.' : ''}</p>
++      ) : (
++        <ol className="relative space-y-3 border-l border-white/15 pl-5">
++          {dates.map((d) => {
++            const diff = daysUntil(d.at, now);
++            const b = badge(diff);
++            const next = d.id === nextId;
++            return (
++              <li key={d.id} className="relative">
++                <span className={`absolute -left-[27px] top-3 h-3 w-3 rounded-full border-2 border-black ${next ? 'bg-white shadow-[0_0_0_4px_rgba(255,255,255,.18)]' : diff < 0 ? 'bg-white/25' : 'bg-white/60'}`} />
++                <div className={`flex items-start gap-3 rounded-2xl border px-3.5 py-3 ${next ? 'border-white/40 bg-white/[0.07]' : 'border-white/10 bg-white/[0.03]'} ${diff < 0 ? 'opacity-60' : ''}`}>
++                  <div className="min-w-0 flex-1">
++                    <p className="text-[12px] font-semibold text-white/55">{shortDate(d.at)}</p>
++                    <p className="font-bold leading-snug">{d.title}</p>
++                    {d.note && <p className="mt-0.5 text-sm text-white/60">{d.note}</p>}
++                  </div>
++                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold ${b.cls}`}>{b.text}</span>
++                  {isAdmin && (
++                    <button onClick={() => void remove(d)} aria-label={`Hapus ${d.title}`} className="-mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-white/40 hover:bg-white/10 hover:text-red-400">
++                      <Trash2 size={15} />
++                    </button>
++                  )}
++                </div>
++              </li>
++            );
++          })}
++        </ol>
++      )}
++    </section>
++  );
++}
+diff --git a/src/components/GradMessages.tsx b/src/components/GradMessages.tsx
+new file mode 100644
+index 0000000..9fc57fe
+--- /dev/null
++++ b/src/components/GradMessages.tsx
+@@ -0,0 +1,87 @@
++'use client';
++import { Heart, Trash2 } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { useState } from 'react';
++import { confirmBox } from '@/lib/dialog';
++import { timeAgo } from '@/lib/format';
++import type { GradMessage } from '@/lib/kelulusan';
++import type { PublicUser } from '@/lib/types';
++import { Avatar } from './Avatar';
++import { UserName } from './UserName';
++
++const MAX = 300;
++
++/** Dinding pesan kenangan kelas: siswa menulis kesan dan pesan menjelang lulus. */
++export function GradMessages({ me, messages }: { me: PublicUser; messages: GradMessage[] }) {
++  const router = useRouter();
++  const [text, setText] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++
++  async function send(e: React.FormEvent) {
++    e.preventDefault();
++    if (!text.trim() || busy) return;
++    setBusy(true); setError('');
++    const res = await fetch('/api/kelulusan/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => null);
++    if (res?.ok) { setText(''); router.refresh(); } else setError((await res?.json().catch(() => ({})))?.error ?? 'Gagal mengirim');
++    setBusy(false);
++  }
++
++  async function remove(m: GradMessage) {
++    if (!(await confirmBox('Hapus pesan kenangan ini?'))) return;
++    const res = await fetch(`/api/kelulusan/messages/${m.id}`, { method: 'DELETE' });
++    if (res.ok) router.refresh();
++  }
++
++  return (
++    <section aria-label="Pesan kenangan kelas" className="px-4 py-5">
++      <h3 className="mb-1 flex items-center gap-2 text-lg font-extrabold"><Heart size={19} /> Pesan kenangan kelas</h3>
++      <p className="mb-4 text-sm text-white/55">Tulis kesan, terima kasih, atau cerita favoritmu selama di kelas ini.</p>
++
++      {me.role === 'guest' ? (
++        <p className="mb-4 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white/60">Masuk sebagai siswa untuk menulis pesan kenangan.</p>
++      ) : (
++        <form onSubmit={send} className="mb-5 rounded-2xl border border-white/15 bg-white/[0.04] p-3">
++          <textarea
++            value={text}
++            onChange={(e) => setText(e.target.value)}
++            maxLength={MAX}
++            rows={3}
++            placeholder="Tulis pesan kenanganmu untuk kelas…"
++            aria-label="Pesan kenangan"
++            className="w-full resize-none bg-transparent text-[15px] outline-none placeholder:text-white/40"
++          />
++          <div className="flex items-center gap-3 border-t border-white/10 pt-2">
++            <span className="text-xs text-white/45">{text.length}/{MAX}</span>
++            {error && <span className="text-xs text-red-400">{error}</span>}
++            <button className="btn btn-primary ml-auto !py-2" disabled={busy || !text.trim()}>{busy ? 'Mengirim…' : 'Kirim kenangan'}</button>
++          </div>
++        </form>
++      )}
++
++      {messages.length === 0 ? (
++        <p className="py-8 text-center text-sm text-white/50">Belum ada pesan. Jadi yang pertama menulis kenangan.</p>
++      ) : (
++        <ul className="space-y-3">
++          {messages.map((m) => (
++            <li key={m.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
++              <div className="flex items-center gap-2.5">
++                <Avatar user={m.author} size={34} />
++                <div className="min-w-0 flex-1 leading-tight">
++                  <UserName user={m.author} className="text-sm font-bold" badge={14} />
++                  <p className="text-xs text-white/45" suppressHydrationWarning>{timeAgo(m.createdAt)}</p>
++                </div>
++                {m.canDelete && (
++                  <button onClick={() => void remove(m)} aria-label="Hapus pesan" className="grid h-8 w-8 place-items-center rounded-full text-white/40 hover:bg-white/10 hover:text-red-400">
++                    <Trash2 size={15} />
++                  </button>
++                )}
++              </div>
++              <p className="mt-2.5 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.text}</p>
++            </li>
++          ))}
++        </ul>
++      )}
++    </section>
++  );
++}
+diff --git a/src/components/GraduationCountdown.tsx b/src/components/GraduationCountdown.tsx
+new file mode 100644
+index 0000000..6e466fa
+--- /dev/null
++++ b/src/components/GraduationCountdown.tsx
+@@ -0,0 +1,128 @@
++'use client';
++import { GraduationCap } from 'lucide-react';
++import { useEffect, useState } from 'react';
++import { clockTime, daysUntil, longDate } from '@/lib/gradFormat';
++
++const pad = (n: number, w = 2) => String(n).padStart(w, '0');
++
++function parts(ms: number) {
++  const s = Math.max(0, Math.floor(ms / 1000));
++  return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 };
++}
++
++/** Satu kotak waktu: angka meluncur naik setiap berganti nilai. */
++function Unit({ label, value, width = 2, ring }: { label: string; value: number; width?: number; ring?: number }) {
++  const R = 46;
++  const C = 2 * Math.PI * R;
++  return (
++    <div className="relative flex flex-col items-center">
++      <div className="liquid relative grid h-24 w-[72px] place-items-center overflow-hidden rounded-3xl min-[380px]:h-28 min-[380px]:w-20">
++        {ring !== undefined && (
++          <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90 opacity-70" aria-hidden>
++            <circle cx="50" cy="50" r={R} fill="none" stroke="rgba(255,255,255,.12)" strokeWidth="3" />
++            <circle cx="50" cy="50" r={R} fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"
++              strokeDasharray={C} strokeDashoffset={C * (1 - ring)} style={{ transition: 'stroke-dashoffset 1s linear' }} />
++          </svg>
++        )}
++        <span key={value} className="grad-flip relative text-4xl font-black tabular-nums leading-none min-[380px]:text-5xl">{pad(value, width)}</span>
++      </div>
++      <span className="mt-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/55">{label}</span>
++    </div>
++  );
++}
++
++/** Kertas konfeti untuk hari kelulusan dan sesudahnya. */
++function Confetti() {
++  const colors = ['#ffd23d', '#ff6a3d', '#ff3d81', '#18b7ff', '#1db954', '#fff'];
++  return (
++    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
++      {Array.from({ length: 36 }, (_, i) => (
++        <i
++          key={i}
++          className="grad-confetti"
++          style={{
++            left: `${(i * 97) % 100}%`,
++            background: colors[i % colors.length],
++            animationDelay: `${(i % 12) * 0.35}s`,
++            animationDuration: `${4 + (i % 5) * 0.8}s`,
++            width: 6 + (i % 3) * 3,
++            height: 10 + (i % 4) * 3,
++          }}
++        />
++      ))}
++    </div>
++  );
++}
++
++export function GraduationCountdown({ title, gradAt }: { title: string; gradAt: number }) {
++  const [now, setNow] = useState<number | null>(null);
++
++  useEffect(() => {
++    setNow(Date.now());
++    const t = setInterval(() => setNow(Date.now()), 1000);
++    return () => clearInterval(t);
++  }, []);
++
++  const left = now === null ? null : gradAt - now;
++  const over = left !== null && left <= 0;
++  const p = left === null ? null : parts(left);
++  const sinceDays = now === null ? 0 : -daysUntil(gradAt, now);
++
++  return (
++    <section
++      aria-label={`Hitung mundur ${title}`}
++      className="relative overflow-hidden border-b border-white/10 px-4 pb-8 pt-10 text-center"
++      style={{ background: 'radial-gradient(120% 90% at 50% 0%, rgba(255,210,61,.20), rgba(106,61,240,.18) 45%, transparent 75%)' }}
++    >
++      <style>{`
++        @keyframes grad-flip { from { opacity: 0; transform: translateY(-60%) scale(.8) } to { opacity: 1; transform: none } }
++        @keyframes grad-float { 0%,100% { transform: translateY(0) rotate(-6deg) } 50% { transform: translateY(-10px) rotate(6deg) } }
++        @keyframes grad-glow { 0%,100% { opacity: .45; transform: scale(1) } 50% { opacity: .8; transform: scale(1.18) } }
++        @keyframes grad-fall { 0% { transform: translateY(-20px) rotate(0); opacity: 0 } 10% { opacity: 1 } 100% { transform: translateY(520px) rotate(540deg); opacity: 0 } }
++        @keyframes grad-pop { 0% { opacity: 0; transform: scale(.7) } 70% { transform: scale(1.06) } 100% { opacity: 1; transform: none } }
++        .grad-flip { animation: grad-flip .45s cubic-bezier(.2,.9,.3,1) both }
++        .grad-cap { animation: grad-float 3.2s ease-in-out infinite }
++        .grad-glow { animation: grad-glow 4s ease-in-out infinite }
++        .grad-confetti { position: absolute; top: -20px; border-radius: 2px; animation: grad-fall linear infinite }
++        .grad-pop { animation: grad-pop .7s cubic-bezier(.2,.9,.3,1.1) both }
++        @media (prefers-reduced-motion: reduce) { .grad-flip, .grad-cap, .grad-glow, .grad-confetti, .grad-pop { animation: none } }
++      `}</style>
++
++      {over && <Confetti />}
++      <div className="grad-glow pointer-events-none absolute left-1/2 top-4 h-48 w-48 -translate-x-1/2 rounded-full bg-yellow-300/20 blur-3xl" aria-hidden />
++
++      <div className="relative">
++        <div className="grad-cap mx-auto grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-[0_10px_30px_rgba(255,210,61,.35)]">
++          <GraduationCap size={34} />
++        </div>
++        <p className="mt-4 text-sm font-bold uppercase tracking-[0.2em] text-white/60">Hitung mundur</p>
++        <h2 className="mt-1 text-3xl font-black leading-tight">{title}</h2>
++        <p className="mt-1 text-sm text-white/65">{longDate(gradAt)} · {clockTime(gradAt)} WIB</p>
++
++        {p === null ? (
++          <div className="mt-8 h-28" aria-hidden />
++        ) : over ? (
++          <div className="grad-pop mt-8">
++            <p className="text-4xl font-black leading-tight">Selamat, kalian lulus! 🎓</p>
++            <p className="mt-2 text-white/70">
++              {sinceDays <= 0 ? 'Hari ini hari yang ditunggu-tunggu.' : `Sudah ${sinceDays} hari sejak hari kelulusan.`}
++            </p>
++          </div>
++        ) : (
++          <div className="mt-8 flex justify-center gap-2.5 min-[380px]:gap-3" role="timer" aria-live="off">
++            <Unit label="Hari" value={p.d} width={p.d >= 100 ? 3 : 2} />
++            <Unit label="Jam" value={p.h} />
++            <Unit label="Menit" value={p.m} />
++            <Unit label="Detik" value={p.s} ring={p.s / 60} />
++          </div>
++        )}
++
++        {p !== null && !over && (
++          <p className="mt-6 text-sm text-white/60">
++            {p.d === 0 ? 'Tinggal hitungan jam. Nikmati sisa waktunya bareng-bareng.' : `Tinggal ${p.d} hari lagi. Bikin kenangan sebanyak-banyaknya.`}
++          </p>
++        )}
++      </div>
++    </section>
++  );
++}
+diff --git a/src/components/ImageLightbox.tsx b/src/components/ImageLightbox.tsx
+index 3ef064b..696a4d1 100644
+--- a/src/components/ImageLightbox.tsx
++++ b/src/components/ImageLightbox.tsx
+@@ -4,7 +4,7 @@ import { Check, Download, MoreVertical, Share2, Sticker, Trash2, X } from 'lucid
+ import { mediaUrl } from '@/lib/media';
+ import { StickerMaker } from './StickerPanel';
+ 
+-export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = false, onDelete }: { file: string; title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void }) {
++export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = false, onDelete, canSticker = true }: { file: string; title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }) {
+   const [open, setOpen] = useState(false);
+   const [menu, setMenu] = useState(false);
+   const [note, setNote] = useState('');
+@@ -52,7 +52,7 @@ export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = fals
+         <button type="button" onClick={() => setMenu(v => !v)} aria-label="Menu foto" className="grid h-12 w-12 place-items-center rounded-full bg-white/15 backdrop-blur"><MoreVertical size={23}/></button>
+         {menu && <div className="absolute bottom-14 right-0 min-w-52 overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 p-1 shadow-2xl">
+           <button onClick={() => void share()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Share2 size={17}/> Bagikan</button>
+-          <button onClick={() => void sticker()} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Sticker size={17}/> {busy ? 'Menyimpan…' : 'Jadikan stiker'}</button>
++          {canSticker && <button onClick={() => void sticker()} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Sticker size={17}/> {busy ? 'Menyimpan…' : 'Jadikan stiker'}</button>}
+           <button onClick={() => void save()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm hover:bg-white/10"><Download size={17}/> Simpan ke galeri</button>
+           {canDelete && <button onClick={() => void remove()} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-red-400 hover:bg-white/10"><Trash2 size={17}/> Hapus</button>}
+         </div>}
+diff --git a/src/components/MediaView.tsx b/src/components/MediaView.tsx
+index 42d8eba..7bb34f1 100644
+--- a/src/components/MediaView.tsx
++++ b/src/components/MediaView.tsx
+@@ -1,21 +1,31 @@
+ /* eslint-disable @next/next/no-img-element */
++import { Play } from 'lucide-react';
++import Link from 'next/link';
+ import { mediaUrl } from '@/lib/media';
+ import type { Media } from '@/lib/types';
+ import { ImageLightbox } from './ImageLightbox';
+ 
+ /** Menampilkan foto/video dengan rasio dan resolusi asli (tidak dipotong). */
+ export function MediaView({
+-  media, src, maxH = '75vh', className = '', lightbox,
+-}: { media: Media; src?: string; maxH?: string; className?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void } }) {
++  media, src, maxH = '75vh', className = '', lightbox, reelHref,
++}: { media: Media; src?: string; maxH?: string; className?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }; reelHref?: string }) {
+   const url = src ?? mediaUrl(media.file);
+   const ratio = media.w && media.h ? { aspectRatio: `${media.w} / ${media.h}` } : undefined;
+   return (
+     <div style={{ maxHeight: maxH, ...ratio }} className={`w-full overflow-hidden bg-black ${className}`}>
+       {media.type === 'image' ? (
+-        lightbox ? <ImageLightbox file={media.file} title={lightbox.title} shareUrl={lightbox.shareUrl} canDelete={lightbox.canDelete} onDelete={lightbox.onDelete} /> :
++        lightbox ? <ImageLightbox file={media.file} title={lightbox.title} shareUrl={lightbox.shareUrl} canDelete={lightbox.canDelete} onDelete={lightbox.onDelete} canSticker={lightbox.canSticker} /> :
+         <a href={url} target="_blank" rel="noreferrer" className="block h-full w-full" aria-label="Buka ukuran asli">
+           <img src={url} alt="" loading="lazy" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />
+         </a>
++      ) : reelHref ? (
++        // Video di beranda: ketuk untuk membukanya di Reels.
++        <Link href={reelHref} className="relative block h-full w-full" aria-label="Buka video di Reels">
++          <video src={`${url}#t=0.1`} muted playsInline preload="metadata" style={{ maxHeight: maxH }} className="pointer-events-none h-full w-full object-contain" />
++          <span className="absolute inset-0 grid place-items-center">
++            <span className="grid h-14 w-14 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm"><Play size={26} fill="currentColor" className="ml-0.5" /></span>
++          </span>
++        </Link>
+       ) : (
+         <video src={url} controls playsInline preload="metadata" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />
+       )}
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index d8bb432..dc85f5a 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { confirmBox } from '@/lib/dialog';
+-import { Check, Eye, EyeOff, Flag, Heart, MessageCircle, Share, Timer } from 'lucide-react';
++import { Check, Eye, EyeOff, Flag, Heart, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+ import { useState } from 'react';
+@@ -14,6 +14,7 @@ import { ReactionBar } from './ReactionBar';
+ import { openReply } from './ReplyDialog';
+ import { RepostButton } from './RepostButton';
+ import { RichText } from './RichText';
++import { ViewTrack } from './ViewTrack';
+ import { UserName } from './UserName';
+ 
+ export function PostCard({ post, detail = false }: { post: PostView; detail?: boolean }) {
+@@ -46,7 +47,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+     if (!(await confirmBox('Hapus postingan ini?'))) return;
+     const res = await fetch(`/api/posts/${post.id}`, { method: 'DELETE' });
+     if (res.ok) {
+-      if (detail) router.replace(post.space === 'random' ? '/random-picture' : '/');
++      if (detail) router.replace(post.space === 'random' ? '/random-picture' : post.space === 'info' ? '/pengumuman' : '/');
+       router.refresh();
+     }
+   }
+@@ -66,16 +67,23 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+     if (res.ok) router.refresh();
+   }
+ 
++  async function togglePrivate() {
++    const res = await fetch(`/api/posts/${post.id}/private`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ private: !post.isPrivate }) });
++    if (res.ok) router.refresh();
++  }
++
+   const extra: MenuExtra[] = [];
++  if (post.canPrivate) extra.push({ label: post.isPrivate ? 'Jadikan publik' : 'Jadikan privat', icon: post.isPrivate ? <Unlock size={17} /> : <Lock size={17} />, onClick: togglePrivate });
+   if (isRandomPicture && post.canModerate) extra.push({ label: post.hidden ? 'Tampilkan lagi' : 'Sembunyikan', icon: post.hidden ? <Eye size={17} /> : <EyeOff size={17} />, onClick: toggleHide });
+   if (isRandomPicture && post.canReport) extra.push({ label: 'Laporkan foto', icon: <Flag size={17} />, onClick: report });
+   const showMenu = post.canDelete || extra.length > 0;
+   const menu = showMenu && <MoreMenu onDelete={post.canDelete ? remove : undefined} label="Hapus postingan" extra={extra} />;
+ 
+-  const notes = isRandomPicture && (post.expiresAt || post.hidden || post.reportCount > 0 || notice) && (
++  const notes = (post.isPrivate || (isRandomPicture && (post.expiresAt || post.hidden || post.reportCount > 0 || notice))) && (
+     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+       {notice && <span className="text-white/70">{notice}</span>}
+       {post.expiresAt && <span className="flex items-center gap-1 text-white/50" suppressHydrationWarning><Timer size={13} /> Hilang {timeLeft(post.expiresAt)}</span>}
++      {post.isPrivate && <span className="flex items-center gap-1 text-white/60"><Lock size={13} /> Privat: hanya kamu yang melihat ini. Like tetap dihitung di profilmu.</span>}
+       {post.hidden && <span className="flex items-center gap-1 text-amber-400"><EyeOff size={13} /> Disembunyikan (hanya admin yang melihat ini)</span>}
+       {post.reportCount > 0 && <span className="flex items-center gap-1 text-amber-400"><Flag size={13} /> {post.reportCount} laporan</span>}
+     </div>
+@@ -98,7 +106,10 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+   const avatar = isRandomPicture
+     ? <img src="/random-picture-avatar.webp" alt="Secret" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
+     : <Avatar user={post.author} size={detail ? 48 : 42} />;
+-  const media = post.media && <MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.space === 'random' && post.media.type === 'image' ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove } : undefined} />;
++  const media = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
++        ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove, canSticker: post.canRepost }
++        : { title: post.author.name, shareUrl: `/post/${post.id}`, canSticker: post.canRepost }}
++      reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
+   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
+ 
+   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
+diff --git a/src/components/ReelsFeed.tsx b/src/components/ReelsFeed.tsx
+index 64ecad5..481e270 100644
+--- a/src/components/ReelsFeed.tsx
++++ b/src/components/ReelsFeed.tsx
+@@ -2,6 +2,7 @@
+ import { Check, Heart, MessageCircle, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
+ import Link from 'next/link';
+ import { useCallback, useEffect, useRef, useState } from 'react';
++import { trackView } from '@/lib/trackView';
+ import { handleOf, timeAgo } from '@/lib/format';
+ import { mediaUrl } from '@/lib/media';
+ import type { PostView } from '@/lib/queries';
+@@ -107,6 +108,12 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+   }, [isActive, near]);
+ 
+   useEffect(() => { if (video.current) video.current.muted = muted; }, [muted, near]);
++  // Reel dihitung ditonton kalau tampil di layar ±1 detik.
++  useEffect(() => {
++    if (!isActive || me.role === 'guest') return;
++    const t = setTimeout(() => trackView(post.id), 1000);
++    return () => clearTimeout(t);
++  }, [isActive, post.id, me.role]);
+   useEffect(() => () => clearTimeout(timer.current), []);
+ 
+   function togglePlay() {
+diff --git a/src/components/ViewTrack.tsx b/src/components/ViewTrack.tsx
+new file mode 100644
+index 0000000..5e259f8
+--- /dev/null
++++ b/src/components/ViewTrack.tsx
+@@ -0,0 +1,20 @@
++'use client';
++import { useEffect, useRef, type ReactNode } from 'react';
++import { trackView } from '@/lib/trackView';
++
++/** Menghitung satu penonton kalau foto/video terlihat jelas (60%) di layar selama ±1 detik. */
++export function ViewTrack({ postId, children }: { postId: string; children: ReactNode }) {
++  const ref = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    const el = ref.current;
++    if (!el) return;
++    let t: ReturnType<typeof setTimeout> | undefined;
++    const io = new IntersectionObserver(([e]) => {
++      clearTimeout(t);
++      if (e.isIntersecting) t = setTimeout(() => { trackView(postId); io.disconnect(); }, 1000);
++    }, { threshold: 0.6 });
++    io.observe(el);
++    return () => { clearTimeout(t); io.disconnect(); };
++  }, [postId]);
++  return <div ref={ref}>{children}</div>;
++}
+diff --git a/src/components/WrappedStory.tsx b/src/components/WrappedStory.tsx
+new file mode 100644
+index 0000000..721a6af
+--- /dev/null
++++ b/src/components/WrappedStory.tsx
+@@ -0,0 +1,312 @@
++'use client';
++import { ChevronLeft, ChevronRight, X } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
++import { Avatar } from '@/components/Avatar';
++import { mediaUrl } from '@/lib/media';
++import type { WrappedData } from '@/lib/wrapped';
++
++const SLIDE_MS = 7000;
++const nf = new Intl.NumberFormat('id-ID');
++
++/** Angka yang menghitung naik dari 0 setiap kali slide-nya tampil. */
++function Count({ to, active }: { to: number; active: boolean }) {
++  const [n, setN] = useState(0);
++  useEffect(() => {
++    if (!active) { setN(0); return; }
++    const t0 = performance.now();
++    let raf = 0;
++    const tick = (t: number) => {
++      const p = Math.min(1, (t - t0) / 1200);
++      setN(Math.round(to * (1 - Math.pow(1 - p, 3))));
++      if (p < 1) raf = requestAnimationFrame(tick);
++    };
++    raf = requestAnimationFrame(tick);
++    return () => cancelAnimationFrame(raf);
++  }, [to, active]);
++  return <>{nf.format(n)}</>;
++}
++
++function Slide({ bg, active, children }: { bg: string; active: boolean; children: ReactNode }) {
++  return (
++    <section
++      aria-hidden={!active}
++      className="relative flex h-full w-full shrink-0 flex-col items-center justify-center overflow-hidden px-7 text-center"
++      style={{ background: bg }}
++    >
++      <div className="wrp-orb" />
++      <div key={String(active)} className={`relative z-10 flex w-full max-w-sm flex-col items-center ${active ? 'wrp-in' : 'opacity-0'}`}>{children}</div>
++    </section>
++  );
++}
++
++const Kicker = ({ children }: { children: ReactNode }) => <p className="mb-3 text-sm font-bold uppercase tracking-[0.18em] text-white/70">{children}</p>;
++const Big = ({ children }: { children: ReactNode }) => <p className="text-[84px] font-black leading-none tracking-tight">{children}</p>;
++
++export function WrappedStory({ data }: { data: WrappedData }) {
++  const router = useRouter();
++  const [i, setI] = useState(0);
++  const [paused, setPaused] = useState(false);
++  const touch = useRef<{ x: number; y: number } | null>(null);
++  const { year, totals, active, storyMaker, storyMakers, photo, reel, reelMaker, views } = data;
++  const top = active[0];
++
++  const slides: { bg: string; node: (a: boolean) => ReactNode }[] = [
++    {
++      bg: 'linear-gradient(160deg,#1db954 0%,#0b3d2e 55%,#000 100%)',
++      node: () => (
++        <>
++          <Kicker>Kelasku</Kicker>
++          <h1 className="text-[64px] font-black leading-[0.95] tracking-tight">Wrapped<br />{year}</h1>
++          <p className="mt-6 text-lg text-white/80">Setahun penuh cerita, foto, dan keseruan kelas. Geser untuk melihat rekapnya.</p>
++        </>
++      ),
++    },
++    {
++      bg: 'linear-gradient(160deg,#ff6a3d 0%,#7a1f5c 60%,#120212 100%)',
++      node: (a) => (
++        <>
++          <Kicker>Story sepanjang {year}</Kicker>
++          <Big><Count to={totals.stories} active={a} /></Big>
++          <p className="mt-3 text-xl font-bold">story dibagikan</p>
++          {storyMaker ? (
++            <div className="mt-8 flex items-center gap-3 rounded-full bg-black/25 py-2 pl-2 pr-5">
++              <Avatar user={storyMaker.user} size={44} />
++              <p className="text-left text-sm leading-tight">
++                <b className="block text-base">{storyMaker.user.name}</b>
++                paling rajin: {nf.format(storyMaker.count)} story
++              </p>
++            </div>
++          ) : (
++            <p className="mt-6 text-white/75">Belum ada story tahun ini.</p>
++          )}
++          {storyMakers > 0 && <p className="mt-4 text-sm text-white/70">dari {nf.format(storyMakers)} siswa yang bikin story</p>}
++        </>
++      ),
++    },
++    {
++      bg: 'linear-gradient(160deg,#6a3df0 0%,#1b1464 60%,#05030f 100%)',
++      node: (a) => (
++        <>
++          <Kicker>Siswa paling aktif</Kicker>
++          {top ? (
++            <>
++              <div className="wrp-pop"><Avatar user={top.user} size={132} /></div>
++              <h2 className="mt-5 text-3xl font-black leading-tight">{top.user.name}</h2>
++              <p className="mt-1 text-lg text-white/80"><b><Count to={top.total} active={a} /></b> aktivitas</p>
++              <p className="mt-1 text-xs text-white/60">{top.posts} postingan · {top.comments} komentar · {top.stories} story</p>
++              {active.length > 1 && (
++                <ol className="mt-7 w-full space-y-2 text-left">
++                  {active.slice(1).map((s, k) => (
++                    <li key={s.user.id} className="flex items-center gap-3 rounded-2xl bg-black/25 px-3 py-2">
++                      <span className="w-5 text-center text-sm font-black text-white/60">{k + 2}</span>
++                      <Avatar user={s.user} size={32} />
++                      <span className="min-w-0 flex-1 truncate text-sm font-bold">{s.user.name}</span>
++                      <span className="text-sm text-white/70">{nf.format(s.total)}</span>
++                    </li>
++                  ))}
++                </ol>
++              )}
++            </>
++          ) : (
++            <p className="text-white/75">Belum ada aktivitas tahun ini.</p>
++          )}
++        </>
++      ),
++    },
++    {
++      bg: 'linear-gradient(160deg,#ff3d81 0%,#5b1030 60%,#0e0207 100%)',
++      node: (a) => (
++        <>
++          <Kicker>Foto paling disukai</Kicker>
++          {photo ? (
++            <>
++              {/* eslint-disable-next-line @next/next/no-img-element */}
++              <img src={mediaUrl(photo.media.file)} alt="Foto dengan reaksi terbanyak" className="wrp-pop max-h-[46vh] w-auto max-w-full rounded-3xl object-cover shadow-[0_18px_50px_rgba(0,0,0,.55)]" />
++              <p className="mt-5 text-5xl font-black leading-none"><Count to={photo.total} active={a} /></p>
++              <p className="mt-1 text-sm text-white/75">reaksi dari teman-teman</p>
++              <div className="mt-3 flex flex-wrap justify-center gap-2">
++                {photo.reactions.map((r) => (
++                  <span key={r.emoji} className="rounded-full bg-black/30 px-3 py-1 text-sm font-bold">{r.emoji} {r.count}</span>
++                ))}
++              </div>
++              <div className="mt-4 flex items-center gap-2"><Avatar user={photo.author} size={28} /><span className="text-sm font-bold">{photo.author.name}</span></div>
++            </>
++          ) : (
++            <p className="text-white/75">Belum ada foto yang dapat reaksi tahun ini.</p>
++          )}
++        </>
++      ),
++    },
++    {
++      bg: 'linear-gradient(160deg,#18b7ff 0%,#0a2a6b 60%,#02060f 100%)',
++      node: (a) => (
++        <>
++          <Kicker>Reels paling ramai</Kicker>
++          {reel ? (
++            <>
++              <video
++                key={reel.id}
++                src={mediaUrl(reel.media.file)}
++                muted loop playsInline autoPlay={a}
++                ref={(v) => { if (v) { if (a) v.play().catch(() => {}); else v.pause(); } }}
++                className="wrp-pop max-h-[46vh] max-w-full rounded-3xl bg-black object-cover shadow-[0_18px_50px_rgba(0,0,0,.55)]"
++              />
++              <p className="mt-5 text-lg font-black">{reel.author.name}</p>
++              <p className="text-sm text-white/75"><Count to={reel.likes} active={a} /> suka · {nf.format(reel.comments)} komentar</p>
++            </>
++          ) : (
++            <p className="text-white/75">Belum ada reels tahun ini.</p>
++          )}
++          {reelMaker && (
++            <p className="mt-5 rounded-full bg-black/30 px-4 py-2 text-sm">
++              Paling banyak bikin reels: <b>{reelMaker.user.name}</b> ({nf.format(reelMaker.count)})
++            </p>
++          )}
++        </>
++      ),
++    },
++    {
++      bg: 'linear-gradient(160deg,#00d4b4 0%,#064a5a 60%,#010a0f 100%)',
++      node: (a) => (
++        <>
++          <Kicker>Penonton {year}</Kicker>
++          <Big><Count to={views.total} active={a} /></Big>
++          <p className="mt-3 text-xl font-bold">kali foto & video ditonton</p>
++          <div className="mt-8 grid w-full grid-cols-2 gap-3">
++            <div className="rounded-3xl bg-black/25 px-3 py-5">
++              <p className="text-4xl font-black leading-none"><Count to={views.photos} active={a} /></p>
++              <p className="mt-1 text-sm text-white/80">penonton foto</p>
++            </div>
++            <div className="rounded-3xl bg-black/25 px-3 py-5">
++              <p className="text-4xl font-black leading-none"><Count to={views.videos} active={a} /></p>
++              <p className="mt-1 text-sm text-white/80">penonton video</p>
++            </div>
++          </div>
++          <p className="mt-5 text-xs text-white/60">Dari postingan, reels, dan story. Satu orang dihitung sekali per foto atau video.</p>
++        </>
++      ),
++    },
++    {
++      bg: 'linear-gradient(160deg,#ffd23d 0%,#b4590a 55%,#1a0a00 100%)',
++      node: (a) => (
++        <>
++          <Kicker>Total {year}</Kicker>
++          <div className="grid w-full grid-cols-2 gap-3">
++            {[
++              ['Postingan', totals.posts],
++              ['Komentar', totals.comments],
++              ['Story', totals.stories],
++              ['Reels', totals.reels],
++            ].map(([label, n]) => (
++              <div key={label as string} className="rounded-3xl bg-black/25 px-3 py-5">
++                <p className="text-4xl font-black leading-none"><Count to={n as number} active={a} /></p>
++                <p className="mt-1 text-sm text-white/80">{label}</p>
++              </div>
++            ))}
++          </div>
++          <p className="mt-7 text-xl font-black">Makasih udah jadi bagian kelas ini.</p>
++          <div className="mt-6 flex gap-3">
++            <button onClick={() => setI(0)} className="rounded-full bg-black/30 px-5 py-2.5 text-sm font-bold active:scale-95">Ulangi</button>
++            <button onClick={() => router.push('/')} className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black active:scale-95">Selesai</button>
++          </div>
++        </>
++      ),
++    },
++  ];
++
++  const last = slides.length - 1;
++  const go = useCallback((n: number) => setI(Math.max(0, Math.min(last, n))), [last]);
++
++  // Pindah otomatis seperti story; berhenti di slide terakhir atau saat ditahan.
++  useEffect(() => {
++    if (paused || i === last) return;
++    const t = setTimeout(() => setI((c) => Math.min(last, c + 1)), SLIDE_MS);
++    return () => clearTimeout(t);
++  }, [i, paused, last]);
++
++  useEffect(() => {
++    const key = (e: KeyboardEvent) => {
++      if (e.key === 'ArrowRight') go(i + 1);
++      else if (e.key === 'ArrowLeft') go(i - 1);
++      else if (e.key === 'Escape') router.push('/');
++    };
++    window.addEventListener('keydown', key);
++    return () => window.removeEventListener('keydown', key);
++  }, [i, go, router]);
++
++  const onStart = (e: React.PointerEvent) => { touch.current = { x: e.clientX, y: e.clientY }; setPaused(true); };
++  const onEnd = (e: React.PointerEvent) => {
++    setPaused(false);
++    const s = touch.current; touch.current = null;
++    if (!s) return;
++    const dx = e.clientX - s.x, dy = e.clientY - s.y;
++    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? i + 1 : i - 1); // geser
++    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !(e.target as HTMLElement).closest('button')) {
++      go(e.clientX < window.innerWidth / 3 ? i - 1 : i + 1); // ketuk kiri = mundur, kanan = maju
++    }
++  };
++
++  return (
++    <div className="fixed inset-0 z-[60] select-none overflow-hidden bg-black text-white" role="region" aria-label={`Kelasku Wrapped ${year}`}>
++      <style>{`
++        @keyframes wrp-fill { from { transform: scaleX(0) } to { transform: scaleX(1) } }
++        @keyframes wrp-in { from { opacity: 0; transform: translateY(26px) scale(.97) } to { opacity: 1; transform: none } }
++        @keyframes wrp-pop { 0% { opacity: 0; transform: scale(.6) rotate(-4deg) } 70% { transform: scale(1.05) rotate(1deg) } 100% { opacity: 1; transform: none } }
++        @keyframes wrp-orb { 0%,100% { transform: translate(-20%,-10%) scale(1) } 50% { transform: translate(15%,10%) scale(1.25) } }
++        .wrp-in { animation: wrp-in .6s cubic-bezier(.2,.9,.3,1) both }
++        .wrp-pop { animation: wrp-pop .8s cubic-bezier(.2,.9,.3,1.1) .15s both }
++        .wrp-orb { position: absolute; top: -20%; left: -20%; width: 90%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.22), transparent 65%); animation: wrp-orb 9s ease-in-out infinite }
++        @media (prefers-reduced-motion: reduce) { .wrp-in, .wrp-pop, .wrp-orb { animation: none } }
++      `}</style>
++
++      <div
++        className="flex h-full touch-pan-y transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
++        style={{ width: `${slides.length * 100}%`, transform: `translateX(-${(i * 100) / slides.length}%)` }}
++        onPointerDown={onStart}
++        onPointerUp={onEnd}
++        onPointerCancel={() => { touch.current = null; setPaused(false); }}
++      >
++        {slides.map((s, k) => (
++          <div key={k} className="h-full" style={{ width: `${100 / slides.length}%` }}>
++            <Slide bg={s.bg} active={k === i}>{s.node(k === i)}</Slide>
++          </div>
++        ))}
++      </div>
++
++      {/* Penanda kemajuan ala Spotify */}
++      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex gap-1.5 px-3 pt-[max(env(safe-area-inset-top),12px)]">
++        {slides.map((_, k) => (
++          <div key={k} className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
++            <div
++              className="h-full origin-left rounded-full bg-white"
++              style={k < i || (k === i && k === last)
++                ? { transform: 'scaleX(1)' }
++                : k === i
++                  ? { animation: `wrp-fill ${SLIDE_MS}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }
++                  : { transform: 'scaleX(0)' }}
++            />
++          </div>
++        ))}
++      </div>
++
++      <button
++        onClick={() => router.push('/')}
++        aria-label="Tutup"
++        className="absolute right-3 top-[calc(max(env(safe-area-inset-top),12px)+14px)] z-20 grid h-9 w-9 place-items-center rounded-full bg-black/30 active:scale-90"
++      >
++        <X size={20} />
++      </button>
++      {i > 0 && (
++        <button onClick={() => go(i - 1)} aria-label="Sebelumnya" className="absolute left-2 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/30 hover:bg-black/50 md:grid">
++          <ChevronLeft size={22} />
++        </button>
++      )}
++      {i < last && (
++        <button onClick={() => go(i + 1)} aria-label="Berikutnya" className="absolute right-2 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/30 hover:bg-black/50 md:grid">
++          <ChevronRight size={22} />
++        </button>
++      )}
++    </div>
++  );
++}
+diff --git a/src/lib/extras.ts b/src/lib/extras.ts
+index 883fb92..171765d 100644
+--- a/src/lib/extras.ts
++++ b/src/lib/extras.ts
+@@ -8,7 +8,19 @@ export function ensureExtras(): Promise<void> {
+       add column if not exists space text not null default 'feed',
+       add column if not exists expires_at bigint,
+       add column if not exists album text,
+-      add column if not exists hidden boolean not null default false`;
++      add column if not exists hidden boolean not null default false,
++      add column if not exists private boolean not null default false`;
++    // Pengumuman = space 'info'. Batasan lama (hanya 'feed'/'random') diganti supaya 'info' diterima.
++    await sql`do $$
++    declare c text;
++    begin
++      if not exists (select 1 from pg_constraint where conrelid = 'posts'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%info%') then
++        for c in select conname from pg_constraint where conrelid = 'posts'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%space%' loop
++          execute format('alter table posts drop constraint %I', c);
++        end loop;
++        alter table posts add constraint posts_space_check check (space in ('feed','random','info'));
++      end if;
++    end $$`;
+     await sql`create table if not exists post_reactions (
+       post_id text not null references posts(id) on delete cascade,
+       user_id text not null references users(id) on delete cascade,
+@@ -33,6 +45,13 @@ export function ensureExtras(): Promise<void> {
+       media_h int,
+       open_at bigint not null,
+       created_at bigint not null)`;
++    await sql`create table if not exists post_views (
++      post_id text not null references posts(id) on delete cascade,
++      user_id text not null references users(id) on delete cascade,
++      viewed_at bigint not null,
++      primary key (post_id, user_id))`;
++    await sql`create index if not exists post_views_time_idx on post_views (viewed_at)`;
++    await sql`alter table post_views enable row level security`;
+     await sql`alter table post_reactions enable row level security`;
+     await sql`alter table post_reports enable row level security`;
+     await sql`alter table saran enable row level security`;
+diff --git a/src/lib/gradFormat.ts b/src/lib/gradFormat.ts
+new file mode 100644
+index 0000000..f1c08a8
+--- /dev/null
++++ b/src/lib/gradFormat.ts
+@@ -0,0 +1,28 @@
++/** Pembantu tanggal untuk Hitung Mundur Kelulusan (aman dipakai di klien dan server). Semua menurut WIB. */
++export const WIB = 7 * 3600_000;
++export const DAY = 86_400_000;
++
++/** Nomor hari (sejak 1970) menurut WIB. */
++export const dayNo = (ms: number) => Math.floor((ms + WIB) / DAY);
++
++/** Selisih hari kalender: positif = masih ada, 0 = hari ini, negatif = sudah lewat. */
++export const daysUntil = (at: number, now = Date.now()) => dayNo(at) - dayNo(now);
++
++export const longDate = (ms: number) =>
++  new Date(ms).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
++export const shortDate = (ms: number) =>
++  new Date(ms).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
++export const clockTime = (ms: number) =>
++  new Date(ms).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace('.', ':');
++
++/** "YYYY-MM-DD" atau "YYYY-MM-DDTHH:mm" (WIB) menjadi ms; null kalau tidak valid. */
++export function parseWib(v: unknown): number | null {
++  if (typeof v !== 'string') return null;
++  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(v.trim());
++  if (!m) return null;
++  const ms = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4] ?? '00'}:${m[5] ?? '00'}:00+07:00`);
++  return Number.isFinite(ms) ? ms : null;
++}
++
++/** ms menjadi nilai input datetime-local (WIB). */
++export const toInputValue = (ms: number) => new Date(ms + WIB).toISOString().slice(0, 16);
+diff --git a/src/lib/kelulusan.ts b/src/lib/kelulusan.ts
+new file mode 100644
+index 0000000..9021dcb
+--- /dev/null
++++ b/src/lib/kelulusan.ts
+@@ -0,0 +1,103 @@
++import { randomUUID } from 'crypto';
++import { sql } from './db';
++import { daysUntil } from './gradFormat';
++import { rowUser, userCols } from './queries';
++import type { PublicUser } from './types';
++
++/* eslint-disable @typescript-eslint/no-explicit-any */
++type Row = Record<string, any>;
++
++export const MAX_MESSAGE = 300;
++export const MAX_DATES = 40;
++export const DEFAULT_TITLE = 'Kelulusan Kelas';
++
++/** Migrasi ringan (sekali per instance): tabel dibuat otomatis saat dibuka. */
++let done: Promise<void> | null = null;
++export function ensureGraduation(): Promise<void> {
++  return (done ??= (async () => {
++    await sql`create table if not exists grad_config (
++      id text primary key, title text not null, grad_at bigint not null, updated_at bigint not null)`;
++    await sql`create table if not exists grad_dates (
++      id text primary key, title text not null, note text not null default '', at bigint not null, created_at bigint not null)`;
++    await sql`create index if not exists grad_dates_at_idx on grad_dates (at)`;
++    await sql`create table if not exists grad_messages (
++      id text primary key,
++      author_id text not null references users(id) on delete cascade,
++      text text not null, created_at bigint not null)`;
++    await sql`create index if not exists grad_messages_created_idx on grad_messages (created_at desc)`;
++    await sql`alter table grad_config enable row level security`;
++    await sql`alter table grad_dates enable row level security`;
++    await sql`alter table grad_messages enable row level security`;
++  })().catch((e) => { done = null; throw e; }));
++}
++
++export interface GradConfig { title: string; gradAt: number }
++export interface GradDate { id: string; title: string; note: string; at: number }
++export interface GradMessage { id: string; text: string; createdAt: number; author: PublicUser; canDelete: boolean }
++
++export async function getConfig(): Promise<GradConfig | null> {
++  await ensureGraduation();
++  const [r] = await sql<Row[]>`select title, grad_at from grad_config where id = 'main'`;
++  return r ? { title: r.title, gradAt: Number(r.gradAt) } : null;
++}
++
++export async function setConfig(title: string, gradAt: number) {
++  await ensureGraduation();
++  await sql`insert into grad_config (id, title, grad_at, updated_at) values ('main', ${title}, ${gradAt}, ${Date.now()})
++    on conflict (id) do update set title = excluded.title, grad_at = excluded.grad_at, updated_at = excluded.updated_at`;
++}
++
++export async function listDates(): Promise<GradDate[]> {
++  await ensureGraduation();
++  const rows = await sql<Row[]>`select id, title, note, at from grad_dates order by at asc limit ${MAX_DATES}`;
++  return rows.map((r) => ({ id: r.id, title: r.title, note: r.note, at: Number(r.at) }));
++}
++
++export async function addDate(title: string, note: string, at: number): Promise<{ id: string } | { error: string }> {
++  await ensureGraduation();
++  const [{ n }] = await sql<Row[]>`select count(*)::int as n from grad_dates`;
++  if (n >= MAX_DATES) return { error: `Maksimal ${MAX_DATES} tanggal penting` };
++  const id = randomUUID();
++  await sql`insert into grad_dates (id, title, note, at, created_at) values (${id}, ${title}, ${note}, ${at}, ${Date.now()})`;
++  return { id };
++}
++
++export async function removeDate(id: string) {
++  await ensureGraduation();
++  return (await sql`delete from grad_dates where id = ${id} returning id`).length > 0;
++}
++
++export async function listMessages(me: PublicUser, limit = 100): Promise<GradMessage[]> {
++  await ensureGraduation();
++  const rows = await sql<Row[]>`
++    select m.id, m.text, m.created_at, m.author_id, ${userCols()}
++    from grad_messages m left join users u on u.id = m.author_id
++    order by m.created_at desc limit ${limit}`;
++  return rows.map((r) => ({
++    id: r.id, text: r.text, createdAt: Number(r.createdAt), author: rowUser(r),
++    canDelete: me.role === 'admin' || r.authorId === me.id,
++  }));
++}
++
++export async function addMessage(meId: string, text: string) {
++  await ensureGraduation();
++  const id = randomUUID();
++  await sql`insert into grad_messages (id, author_id, text, created_at) values (${id}, ${meId}, ${text}, ${Date.now()})`;
++  return id;
++}
++
++export async function removeMessage(me: PublicUser, id: string) {
++  await ensureGraduation();
++  const rows = me.role === 'admin'
++    ? await sql`delete from grad_messages where id = ${id} returning id`
++    : await sql`delete from grad_messages where id = ${id} and author_id = ${me.id} returning id`;
++  return rows.length > 0;
++}
++
++/** Sisa hari menuju kelulusan untuk lencana di beranda; null kalau belum diatur atau sudah lewat. */
++export async function gradDaysLeft(): Promise<number | null> {
++  const c = await getConfig();
++  if (!c) return null;
++  const d = daysUntil(c.gradAt);
++  return d >= 0 ? d : null;
++}
+diff --git a/src/lib/memories.ts b/src/lib/memories.ts
+new file mode 100644
+index 0000000..11a5391
+--- /dev/null
++++ b/src/lib/memories.ts
+@@ -0,0 +1,32 @@
++import { sql } from './db';
++import { ensureExtras } from './extras';
++
++const WIB = 7 * 3600_000;
++const DAY = 86_400_000;
++
++/** Tanggal hari ini menurut WIB: kunci bulan-hari, awal hari ini (ms), tahun, dan label ("20 Desember"). */
++export function today() {
++  const now = Date.now();
++  const local = now + WIB;
++  const d = new Date(local);
++  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
++  const dd = String(d.getUTCDate()).padStart(2, '0');
++  return {
++    mmdd: `${mm}-${dd}`,
++    before: Math.floor(local / DAY) * DAY - WIB,
++    year: d.getUTCFullYear(),
++    label: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
++  };
++}
++
++/** Jumlah kenangan hari ini (untuk lencana di beranda). Postingan privat/disembunyikan tidak ikut. */
++export async function countMemories(): Promise<number> {
++  await ensureExtras();
++  const t = today();
++  const [r] = await sql<{ n: number }[]>`
++    select count(*)::int as n from posts p
++    where p.space = 'feed' and not p.hidden and not p.private and p.created_at < ${t.before}
++      and (p.expires_at is null or p.expires_at > ${Date.now()})
++      and to_char(to_timestamp((p.created_at + 25200000) / 1000.0) at time zone 'UTC', 'MM-DD') = ${t.mmdd}`;
++  return r?.n ?? 0;
++}
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+index ee733ef..8df3050 100644
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -16,7 +16,7 @@ export interface PollView {
+ }
+ export interface PostView {
+   id: string;
+-  space: 'feed' | 'random';
++  space: 'feed' | 'random' | 'info';
+   album: string | null;
+   expiresAt: number | null;
+   text: string;
+@@ -39,6 +39,9 @@ export interface PostView {
+   reportCount: number;
+   canReport: boolean;
+   canModerate: boolean;
++  /** Postingan privat: hanya pemiliknya yang melihat. Like-nya tetap dihitung di profil pemilik. */
++  isPrivate: boolean;
++  canPrivate: boolean;
+ }
+ export interface CommentView {
+   sticker: string | null;
+@@ -104,14 +107,16 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
+ 
+ /* ───────────── Postingan ───────────── */
+ 
+-async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
++async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random' | 'info'; anySpace?: boolean; memory?: { mmdd: string; before: number } }) {
+   if (o.ids && !o.ids.length) return [];
+   // Migrasi ringan agar fitur RANDOM PICTURE, reaksi, laporan, dan moderasi bisa dipakai pada database lama.
+   await ensureExtras();
+   const isAdmin = me.role === 'admin';
+   const now = Date.now();
++  // Postingan privat hanya tampil di profil sendiri atau lewat tautan langsung milik sendiri (tidak di beranda, reels, atau profil orang lain).
++  const ownerView = (!!o.authorId && o.authorId === me.id) || !!o.id;
+   const rows = await sql<Row[]>`
+-    select p.id, p.space, p.album, p.expires_at, p.hidden, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+       (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
+       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
+       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
+@@ -121,10 +126,12 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+     from posts p left join users u on u.id = p.author_id
+     where (p.expires_at is null or p.expires_at > ${now})
+       ${isAdmin ? sql`` : sql`and not p.hidden`}
++      ${ownerView ? sql`and (not p.private or p.author_id = ${me.id})` : sql`and not p.private`}
+       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
+       ${o.id ? sql`and p.id = ${o.id}` : sql``}
+       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
+       ${o.video ? sql`and p.media_type = 'video'` : sql``}
++      ${o.memory ? sql`and p.created_at < ${o.memory.before} and to_char(to_timestamp((p.created_at + 25200000) / 1000.0) at time zone 'UTC', 'MM-DD') = ${o.memory.mmdd}` : sql``}
+       ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
+     order by p.created_at desc limit ${o.limit ?? 100}`;
+   const polls = await loadPolls(me.id, rows.map((r) => r.id));
+@@ -135,7 +142,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+     : [];
+   return rows.map((r): PostView => ({
+     id: r.id,
+-    space: r.space === 'random' ? 'random' : 'feed',
++    space: r.space === 'random' ? 'random' : r.space === 'info' ? 'info' : 'feed',
+     album: r.album ?? null,
+     expiresAt: r.expiresAt ?? null,
+     text: r.text,
+@@ -156,6 +163,8 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+     reportCount: isAdmin ? r.reportCount : 0,
+     canReport: me.role !== 'guest' && r.authorId !== me.id,
+     canModerate: isAdmin,
++    isPrivate: !!r.private,
++    canPrivate: r.space !== 'random' && r.authorId === me.id,
+   }));
+ }
+ 
+@@ -203,6 +212,11 @@ async function selectComments(me: PublicUser, o: { postId?: string; ids?: string
+ }
+ 
+ export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId, space: 'feed' });
++/** Kenangan Hari Ini: postingan beranda yang diunggah pada tanggal (bulan-hari, WIB) yang sama di tahun-tahun lalu. */
++export const listMemoryPosts = (me: PublicUser, memory: { mmdd: string; before: number }, limit = 60) => selectPosts(me, { space: 'feed', memory, limit });
++
++/** Pengumuman: hanya admin yang membuatnya (halaman /pengumuman). */
++export const listAnnouncements = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'info', limit });
+ export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
+ 
+ /** Reels = semua postingan yang berisi video, terbaru dulu. */
+diff --git a/src/lib/trackView.ts b/src/lib/trackView.ts
+new file mode 100644
+index 0000000..35fcdc5
+--- /dev/null
++++ b/src/lib/trackView.ts
+@@ -0,0 +1,7 @@
++/** Catat sekali per foto/video per sesi; server juga hanya menghitung satu orang satu kali. */
++const sent = new Set<string>();
++export function trackView(postId: string) {
++  if (sent.has(postId)) return;
++  sent.add(postId);
++  fetch(`/api/posts/${postId}/view`, { method: 'POST', keepalive: true }).catch(() => sent.delete(postId));
++}
+diff --git a/src/lib/wrapped.ts b/src/lib/wrapped.ts
+new file mode 100644
+index 0000000..99760f8
+--- /dev/null
++++ b/src/lib/wrapped.ts
+@@ -0,0 +1,121 @@
++import { sql } from './db';
++import { ensureExtras } from './extras';
++import { GONE, rowMedia, rowUser, userCols } from './queries';
++import type { Media, PublicUser } from './types';
++
++/* eslint-disable @typescript-eslint/no-explicit-any */
++type Row = Record<string, any>;
++
++const WIB = 7 * 3600_000;
++
++/** Tahun berjalan menurut WIB. */
++export const currentYear = () => new Date(Date.now() + WIB).getUTCFullYear();
++
++/** Batas tahun [awal, akhir) dalam ms, dihitung menurut WIB. */
++const yearRange = (y: number): [number, number] => [Date.UTC(y, 0, 1) - WIB, Date.UTC(y + 1, 0, 1) - WIB];
++
++export interface ActiveStudent { user: PublicUser; total: number; posts: number; comments: number; stories: number }
++export interface TopPhoto { id: string; media: Media; author: PublicUser; text: string; total: number; reactions: { emoji: string; count: number }[] }
++export interface TopReel { id: string; media: Media; author: PublicUser; text: string; likes: number; comments: number }
++export interface ReelMaker { user: PublicUser; count: number }
++export interface WrappedData {
++  year: number;
++  totals: { posts: number; comments: number; stories: number; reels: number };
++  active: ActiveStudent[];
++  storyMaker: { user: PublicUser; count: number } | null;
++  storyMakers: number;
++  photo: TopPhoto | null;
++  reel: TopReel | null;
++  reelMaker: ReelMaker | null;
++  /** Jumlah penonton (satu orang satu kali per foto/video): postingan, reels, dan story. */
++  views: { photos: number; videos: number; total: number };
++}
++
++/** Ringkasan satu tahun: siswa paling aktif, foto dengan reaksi terbanyak, jumlah story, dan reels terbanyak. */
++export async function getWrapped(year: number): Promise<WrappedData> {
++  await ensureExtras();
++  const [from, to] = yearRange(year);
++  const now = Date.now();
++  const live = sql`(p.expires_at is null or p.expires_at > ${now}) and not p.hidden and not p.private and p.space <> 'info'`;
++
++  const [totals, active, storyAgg, photoRows, reelRows, makers, viewRows] = await Promise.all([
++    sql<Row[]>`select
++      (select count(*) from posts p where p.created_at >= ${from} and p.created_at < ${to} and ${live})::int as posts,
++      (select count(*) from comments c where c.created_at >= ${from} and c.created_at < ${to} and not c.guest)::int as comments,
++      (select count(*) from stories s where s.created_at >= ${from} and s.created_at < ${to})::int as stories,
++      (select count(*) from posts p where p.created_at >= ${from} and p.created_at < ${to} and p.media_type = 'video' and ${live})::int as reels`,
++    sql<Row[]>`
++      select ${userCols()},
++        count(*) filter (where x.k = 'post')::int as posts,
++        count(*) filter (where x.k = 'comment')::int as comments,
++        count(*) filter (where x.k = 'story')::int as stories,
++        count(*)::int as total
++      from (
++        select p.author_id as uid, 'post' as k from posts p where p.created_at >= ${from} and p.created_at < ${to} and ${live}
++        union all
++        select c.author_id, 'comment' from comments c where c.created_at >= ${from} and c.created_at < ${to} and not c.guest
++        union all
++        select s.author_id, 'story' from stories s where s.created_at >= ${from} and s.created_at < ${to}
++      ) x join users u on u.id = x.uid
++      group by u.id order by total desc, u.name asc limit 5`,
++    sql<Row[]>`
++      select ${userCols()}, count(*)::int as n, (select count(distinct author_id) from stories where created_at >= ${from} and created_at < ${to})::int as makers
++      from stories s join users u on u.id = s.author_id
++      where s.created_at >= ${from} and s.created_at < ${to}
++      group by u.id order by n desc, u.name asc limit 1`,
++    sql<Row[]>`
++      select p.id, p.text, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++        ((select count(*) from post_likes l where l.post_id = p.id) + (select count(*) from post_reactions r where r.post_id = p.id))::int as total
++      from posts p left join users u on u.id = p.author_id
++      where p.created_at >= ${from} and p.created_at < ${to} and p.media_type = 'image' and ${live}
++      order by total desc, p.created_at asc limit 1`,
++    sql<Row[]>`
++      select p.id, p.text, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++        (select count(*) from post_likes l where l.post_id = p.id)::int as likes,
++        (select count(*) from comments c where c.post_id = p.id)::int as comments
++      from posts p left join users u on u.id = p.author_id
++      where p.created_at >= ${from} and p.created_at < ${to} and p.media_type = 'video' and ${live}
++      order by (select count(*) from post_likes l where l.post_id = p.id) + (select count(*) from comments c where c.post_id = p.id) desc, p.created_at asc limit 1`,
++    sql<Row[]>`
++      select ${userCols()}, count(*)::int as n
++      from posts p join users u on u.id = p.author_id
++      where p.created_at >= ${from} and p.created_at < ${to} and p.media_type = 'video' and ${live}
++      group by u.id order by n desc, u.name asc limit 1`,
++    sql<Row[]>`
++      select t, count(*)::int as n from (
++        select p.media_type as t from post_views v join posts p on p.id = v.post_id
++          where v.viewed_at >= ${from} and v.viewed_at < ${to} and p.media_type is not null
++        union all
++        select s.media_type from story_views v join stories s on s.id = v.story_id
++          where v.viewed_at >= ${from} and v.viewed_at < ${to}
++      ) x group by t`,
++  ]);
++  const viewOf = (t: string) => Number(viewRows.find((r) => r.t === t)?.n ?? 0);
++  const photos = viewOf('image'), videos = viewOf('video');
++
++  const photo = photoRows[0];
++  const photoReacts = photo
++    ? await sql<Row[]>`select emoji, count(*)::int as n from post_reactions where post_id = ${photo.id} group by emoji order by n desc`
++    : [];
++  const photoLikes = photo
++    ? (await sql<Row[]>`select count(*)::int as n from post_likes where post_id = ${photo.id}`)[0]?.n ?? 0
++    : 0;
++  const reel = reelRows[0];
++
++  return {
++    year,
++    totals: totals[0] as WrappedData['totals'],
++    active: active.map((r) => ({ user: rowUser(r), total: r.total, posts: r.posts, comments: r.comments, stories: r.stories })),
++    storyMaker: storyAgg[0] ? { user: rowUser(storyAgg[0]), count: storyAgg[0].n } : null,
++    storyMakers: storyAgg[0]?.makers ?? 0,
++    photo: photo && photo.total > 0
++      ? {
++          id: photo.id, media: rowMedia(photo)!, author: photo.uId ? rowUser(photo) : GONE, text: photo.text, total: photo.total,
++          reactions: [...(photoLikes ? [{ emoji: '❤️', count: photoLikes }] : []), ...photoReacts.map((r) => ({ emoji: r.emoji as string, count: r.n as number }))],
++        }
++      : null,
++    reel: reel ? { id: reel.id, media: rowMedia(reel)!, author: reel.uId ? rowUser(reel) : GONE, text: reel.text, likes: reel.likes, comments: reel.comments } : null,
++    reelMaker: makers[0] ? { user: rowUser(makers[0]), count: makers[0].n } : null,
++    views: { photos, videos, total: photos + videos },
++  };
++}

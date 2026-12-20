@@ -38,9 +38,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     if (!(await stickerExists(sticker))) return bad('Stiker tidak ditemukan');
   }
   const replyTo = typeof body?.replyTo === 'string' ? body.replyTo : null;
-  const msg = await sendMessage(me.id, params.id, body?.text, media, sticker, replyTo);
+  const msg = await sendMessage(me.id, params.id, body?.text, media, sticker, replyTo, null, 'reply', body?.secret === true);
   if (!msg) return bad('Pesan tidak terkirim', 400);
-  await pushChatMessage(me, params.id, msg.text, msg.media?.type ?? null, msg.sticker);
+  await pushChatMessage(me, params.id, msg.text, msg.media?.type ?? null, msg.sticker, msg.sender.secret ? msg.sender.name : undefined);
   return ok({ message: msg });
 }
 

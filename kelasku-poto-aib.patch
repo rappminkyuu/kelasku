@@ -1,0 +1,201 @@
+diff --git a/src/app/api/posts/[id]/aib/route.ts b/src/app/api/posts/[id]/aib/route.ts
+new file mode 100644
+index 0000000..2b4666f
+--- /dev/null
++++ b/src/app/api/posts/[id]/aib/route.ts
+@@ -0,0 +1,17 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureExtras } from '@/lib/extras';
++
++// Tandai / lepas tanda POTO AIB pada foto RANDOM PICTURE. Boleh oleh pemilik foto atau admin.
++export async function POST(req: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  const body = await req.json().catch(() => null);
++  const aib = body?.aib !== false;
++  await ensureExtras();
++  const done = me.role === 'admin'
++    ? await sql`update posts set aib = ${aib} where id = ${params.id} and space = 'random' returning id`
++    : await sql`update posts set aib = ${aib} where id = ${params.id} and space = 'random' and author_id = ${me.id} returning id`;
++  if (!done.length) return bad('Foto tidak ditemukan atau bukan milikmu', 404);
++  return ok({ aib });
++}
+diff --git a/src/app/api/posts/route.ts b/src/app/api/posts/route.ts
+index 7adbeed..3b664ac 100644
+--- a/src/app/api/posts/route.ts
++++ b/src/app/api/posts/route.ts
+@@ -25,6 +25,7 @@ export async function POST(req: Request) {
+     ? body.album
+     : null;
+   const funny = space === 'random' && body.funny === true;
++  const aib = space === 'random' && body.aib === true;
+   const rawHours = Number(body.expiresHours);
+   const expiresHours = space === 'random' && HOURS.includes(rawHours) ? rawHours : null;
+ 
+@@ -57,8 +58,8 @@ export async function POST(req: Request) {
+   try {
+     await sql.begin(async (tx) => {
+       await tx`
+-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny)
+-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny})`;
++        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny, aib)
++        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny}, ${aib})`;
+       if (options.length) {
+         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
+         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;
+diff --git a/src/app/random-picture/page.tsx b/src/app/random-picture/page.tsx
+index cb8ecec..a3d9ddc 100644
+--- a/src/app/random-picture/page.tsx
++++ b/src/app/random-picture/page.tsx
+@@ -1,4 +1,4 @@
+-import { Camera, ChevronLeft, Laugh } from 'lucide-react';
++import { BookOpen, Camera, ChevronLeft, Ghost, Laugh } from 'lucide-react';
+ import Link from 'next/link';
+ import { Header } from '@/components/Header';
+ import { PostCard } from '@/components/PostCard';
+@@ -28,7 +28,7 @@ function groupAlbums(posts: PostView[]) {
+ export default async function RandomPicturePage({ searchParams }: { searchParams: { tab?: string; album?: string } }) {
+   const me = await requireMe('/random-picture');
+   const inAlbum = typeof searchParams.album === 'string' && /^[\w-]+$/.test(searchParams.album) ? searchParams.album : null;
+-  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : searchParams.tab === 'funny' ? 'funny' : 'semua';
++  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : searchParams.tab === 'funny' ? 'funny' : searchParams.tab === 'aib' ? 'aib' : 'semua';
+   const posts = await listRandomPictures(me, tab === 'semua' ? 100 : 300);
+ 
+   const tabLink = (href: string, label: string, active: boolean) => (
+@@ -63,6 +63,11 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
+     body = funny.length ? funny.map((p) => <PostCard key={p.id} post={p} />) : (
+       <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Laugh size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO FUNNY.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO FUNNY" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
+     );
++  } else if (tab === 'aib') {
++    const aib = posts.filter((p) => p.aib);
++    body = aib.length ? aib.map((p) => <PostCard key={p.id} post={p} />) : (
++      <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Ghost size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO AIB.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO AIB" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
++    );
+   } else {
+     body = posts.length ? posts.map((p) => <PostCard key={p.id} post={p} />) : empty;
+   }
+@@ -72,8 +77,9 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
+     <div className="border-b border-white/10 px-4 py-3"><RandomShuffle /></div>
+     <div className="flex border-b border-white/10">
+       {tabLink('/random-picture', 'Semua', tab === 'semua')}
+-      {tabLink('/random-picture?tab=album', 'Album', tab === 'album')}
+       {tabLink('/random-picture?tab=funny', 'POTO FUNNY', tab === 'funny')}
++      {tabLink('/random-picture?tab=aib', 'POTO AIB', tab === 'aib')}
++      <Link href="/random-picture?tab=album" aria-label="Album" title="Album" className={`grid w-12 shrink-0 place-items-center border-b-2 ${tab === 'album' ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}><BookOpen size={20} /></Link>
+     </div>
+     {body}
+   </>;
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index 6e8d336..83fb95c 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { confirmBox } from '@/lib/dialog';
+-import { Check, Eye, EyeOff, Flag, Heart, Laugh, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
++import { Check, Eye, EyeOff, Flag, Ghost, Heart, Laugh, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+ import { useState } from 'react';
+@@ -77,18 +77,25 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+     if (res.ok) router.refresh();
+   }
+ 
++  async function toggleAib() {
++    const res = await fetch(`/api/posts/${post.id}/aib`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aib: !post.aib }) });
++    if (res.ok) router.refresh();
++  }
++
+   const extra: MenuExtra[] = [];
+   if (isRandomPicture && post.canDelete) extra.push({ label: post.funny ? 'Lepas dari POTO FUNNY' : 'Tandai POTO FUNNY', icon: <Laugh size={17} />, onClick: toggleFunny });
++  if (isRandomPicture && post.canDelete) extra.push({ label: post.aib ? 'Lepas dari POTO AIB' : 'Tandai POTO AIB', icon: <Ghost size={17} />, onClick: toggleAib });
+   if (post.canPrivate) extra.push({ label: post.isPrivate ? 'Jadikan publik' : 'Jadikan privat', icon: post.isPrivate ? <Unlock size={17} /> : <Lock size={17} />, onClick: togglePrivate });
+   if (isRandomPicture && post.canModerate) extra.push({ label: post.hidden ? 'Tampilkan lagi' : 'Sembunyikan', icon: post.hidden ? <Eye size={17} /> : <EyeOff size={17} />, onClick: toggleHide });
+   if (isRandomPicture && post.canReport) extra.push({ label: 'Laporkan foto', icon: <Flag size={17} />, onClick: report });
+   const showMenu = post.canDelete || extra.length > 0;
+   const menu = showMenu && <MoreMenu onDelete={post.canDelete ? remove : undefined} label="Hapus postingan" extra={extra} />;
+ 
+-  const notes = (post.isPrivate || (isRandomPicture && (post.funny || post.expiresAt || post.hidden || post.reportCount > 0 || notice))) && (
++  const notes = (post.isPrivate || (isRandomPicture && (post.funny || post.aib || post.expiresAt || post.hidden || post.reportCount > 0 || notice))) && (
+     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+       {notice && <span className="text-white/70">{notice}</span>}
+       {isRandomPicture && post.funny && <span className="flex items-center gap-1 font-bold text-amber-300"><Laugh size={13} /> POTO FUNNY</span>}
++      {isRandomPicture && post.aib && <span className="flex items-center gap-1 font-bold text-fuchsia-300"><Ghost size={13} /> POTO AIB</span>}
+       {post.expiresAt && <span className="flex items-center gap-1 text-white/50" suppressHydrationWarning><Timer size={13} /> Hilang {timeLeft(post.expiresAt)}</span>}
+       {post.isPrivate && <span className="flex items-center gap-1 text-white/60"><Lock size={13} /> Privat: hanya kamu yang melihat ini. Like tetap dihitung di profilmu.</span>}
+       {post.hidden && <span className="flex items-center gap-1 text-amber-400"><EyeOff size={13} /> Disembunyikan (hanya admin yang melihat ini)</span>}
+diff --git a/src/components/RandomPictureComposer.tsx b/src/components/RandomPictureComposer.tsx
+index 96d1865..3440f3f 100644
+--- a/src/components/RandomPictureComposer.tsx
++++ b/src/components/RandomPictureComposer.tsx
+@@ -18,6 +18,7 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
+   const [error, setError] = useState('');
+   const [ephemeral, setEphemeral] = useState(false);
+   const [funny, setFunny] = useState(false);
++  const [aib, setAib] = useState(false);
+ 
+   const update = (next: Item[]) => { itemsRef.current = next; setItems(next); };
+   const patch = (id: string, p: Partial<Item>) => update(itemsRef.current.map(i => i.id === id ? { ...i, ...p } : i));
+@@ -55,7 +56,7 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
+     patch(it.id, { status: 'up', progress: 0, error: undefined });
+     try {
+       const media = await uploadMedia(it.file, p => patch(it.id, { progress: p }));
+-      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media, expiresHours: ephemeral ? 24 : undefined, funny }) });
++      const res = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ space: 'random', media, expiresHours: ephemeral ? 24 : undefined, funny, aib }) });
+       const data = await res.json().catch(() => ({}));
+       if (!res.ok) throw new Error(data.error || 'Gagal mengunggah foto');
+       patch(it.id, { status: 'done', progress: 1 });
+@@ -105,6 +106,10 @@ export function RandomPictureComposer({ me }: { me: PublicUser }) {
+         <input type="checkbox" checked={funny} onChange={e => setFunny(e.target.checked)} disabled={busy} className="h-4 w-4 accent-white"/>
+         Tandai sebagai POTO FUNNY
+       </label>
++      <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-white/70">
++        <input type="checkbox" checked={aib} onChange={e => setAib(e.target.checked)} disabled={busy} className="h-4 w-4 accent-white"/>
++        Tandai sebagai POTO AIB
++      </label>
+       <div className="mt-3 flex flex-wrap items-center gap-2">
+         <button type="button" onClick={() => input.current?.click()} disabled={busy || items.length >= MAX_FILES} className="btn btn-ghost !py-2"><ImagePlus size={17}/> {items.length ? 'Tambah foto' : 'Pilih foto'}</button>
+         <button disabled={!pending || busy} className="btn btn-primary !py-2">{busy ? 'Mengunggah…' : pending > 1 ? `Bagikan ${pending} foto` : 'Bagikan foto'}</button>
+diff --git a/src/lib/extras.ts b/src/lib/extras.ts
+index c179ec5..f86e938 100644
+--- a/src/lib/extras.ts
++++ b/src/lib/extras.ts
+@@ -11,6 +11,7 @@ export function ensureExtras(): Promise<void> {
+       add column if not exists hidden boolean not null default false,
+       add column if not exists private boolean not null default false`;
+     await sql`alter table posts add column if not exists funny boolean not null default false`;
++    await sql`alter table posts add column if not exists aib boolean not null default false`;
+     // Pengumuman = space 'info'. Batasan lama (hanya 'feed'/'random') diganti supaya 'info' diterima.
+     await sql`do $$
+     declare c text;
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+index ffa7981..1a4a673 100644
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -44,6 +44,8 @@ export interface PostView {
+   canPrivate: boolean;
+   /** Foto RANDOM PICTURE yang ditandai POTO FUNNY. */
+   funny: boolean;
++  /** Foto RANDOM PICTURE yang ditandai POTO AIB. */
++  aib: boolean;
+ }
+ export interface CommentView {
+   sticker: string | null;
+@@ -118,7 +120,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+   // Postingan privat hanya tampil di profil sendiri atau lewat tautan langsung milik sendiri (tidak di beranda, reels, atau profil orang lain).
+   const ownerView = (!!o.authorId && o.authorId === me.id) || !!o.id;
+   const rows = await sql<Row[]>`
+-    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.aib, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+       (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
+       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
+       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
+@@ -168,6 +170,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+     isPrivate: !!r.private,
+     canPrivate: r.space !== 'random' && r.authorId === me.id,
+     funny: !!r.funny,
++    aib: !!r.aib,
+   }));
+ }
+ 

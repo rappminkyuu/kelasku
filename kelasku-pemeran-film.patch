@@ -1,0 +1,593 @@
+diff --git a/src/app/api/films/[id]/route.ts b/src/app/api/films/[id]/route.ts
+index 0c386e7..717d316 100644
+--- a/src/app/api/films/[id]/route.ts
++++ b/src/app/api/films/[id]/route.ts
+@@ -1,6 +1,7 @@
+ import { bad, ok } from '@/lib/api';
+ import { getMe } from '@/lib/auth';
+ import { sql } from '@/lib/db';
++import { setCast } from '@/lib/filmCast';
+ import { MAX_FILM_DESC, MAX_FILM_TITLE } from '@/lib/films';
+ import { removeUpload } from '@/lib/files';
+ 
+@@ -20,6 +21,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
+   if (!title && f.kind === 'film') return bad('Judul wajib diisi');
+ 
+   await sql`update films set title = ${title}, description = ${description} where id = ${params.id}`;
++  if (f.kind === 'film' && Array.isArray(body.cast)) await setCast(params.id, body.cast);
+   return ok({ title, description });
+ }
+ 
+diff --git a/src/app/api/films/route.ts b/src/app/api/films/route.ts
+index 937df18..2ed27b2 100644
+--- a/src/app/api/films/route.ts
++++ b/src/app/api/films/route.ts
+@@ -1,6 +1,7 @@
+ import { randomUUID } from 'crypto';
+ import { bad, needUser, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
++import { setCast } from '@/lib/filmCast';
+ import { MAX_FILM_DESC, MAX_FILM_TITLE } from '@/lib/films';
+ import { checkMedia, removeUpload } from '@/lib/files';
+ import type { Media } from '@/lib/types';
+@@ -48,5 +49,6 @@ export async function POST(req: Request) {
+     await removeUpload(poster.file);
+     throw e;
+   }
++  if (kind === 'film' && Array.isArray(body.cast)) await setCast(id, body.cast).catch(() => {}); // pemeran opsional
+   return ok({ id });
+ }
+\ No newline at end of file
+diff --git a/src/app/profile/page.tsx b/src/app/profile/page.tsx
+index 7288029..48d0493 100644
+--- a/src/app/profile/page.tsx
++++ b/src/app/profile/page.tsx
+@@ -4,7 +4,7 @@ import { LogoutButton } from '@/components/LogoutButton';
+ import { ProfileHeader } from '@/components/ProfileHeader';
+ import { ProfileTabs } from '@/components/ProfileTabs';
+ import { requireMe } from '@/lib/auth';
+-import { listFavoriteFilms } from '@/lib/films';
++import { listActedFilms, listFavoriteFilms } from '@/lib/films';
+ import { listPosts, listReposts } from '@/lib/queries';
+ import { getDetail, formatBirth } from '@/lib/siswa';
+ import { profileStats } from '@/lib/social';
+@@ -26,7 +26,7 @@ export default async function ProfilePage() {
+     );
+   }
+ 
+-  const [posts, reposts, films, stats, detail] = await Promise.all([listPosts(me, me.id), listReposts(me, me.id), listFavoriteFilms(me, me.id), profileStats(me.id, me.id), getDetail(me.id)]);
++  const [posts, reposts, films, acted, stats, detail] = await Promise.all([listPosts(me, me.id), listReposts(me, me.id), listFavoriteFilms(me, me.id), listActedFilms(me, me.id), profileStats(me.id, me.id), getDetail(me.id)]);
+   return (
+     <>
+       <Header title="Profil" />
+@@ -36,6 +36,7 @@ export default async function ProfilePage() {
+         posts={posts}
+         reposts={reposts}
+         films={films}
++        acted={acted}
+         own
+       />
+     </>
+diff --git a/src/app/u/[id]/page.tsx b/src/app/u/[id]/page.tsx
+index 8343253..b0db107 100644
+--- a/src/app/u/[id]/page.tsx
++++ b/src/app/u/[id]/page.tsx
+@@ -3,7 +3,7 @@ import { Header } from '@/components/Header';
+ import { ProfileHeader } from '@/components/ProfileHeader';
+ import { ProfileTabs } from '@/components/ProfileTabs';
+ import { requireMe } from '@/lib/auth';
+-import { listFavoriteFilms } from '@/lib/films';
++import { listActedFilms, listFavoriteFilms } from '@/lib/films';
+ import { getUser, listPosts, listReposts } from '@/lib/queries';
+ import { profileStats } from '@/lib/social';
+ 
+@@ -12,13 +12,13 @@ export default async function UserPage({ params }: { params: { id: string } }) {
+   if (me.id === params.id) redirect('/profile');
+   const user = await getUser(params.id);
+   if (!user) notFound();
+-  const [posts, reposts, films, stats] = await Promise.all([listPosts(me, user.id), listReposts(me, user.id), listFavoriteFilms(me, user.id), profileStats(me.id, user.id)]);
++  const [posts, reposts, films, acted, stats] = await Promise.all([listPosts(me, user.id), listReposts(me, user.id), listFavoriteFilms(me, user.id), listActedFilms(me, user.id), profileStats(me.id, user.id)]);
+ 
+   return (
+     <>
+       <Header title={user.name} back badge={user.role === 'admin'} />
+       <ProfileHeader user={user} stats={stats} canInteract={me.role !== 'guest'} />
+-      <ProfileTabs user={user} posts={posts} reposts={reposts} films={films} own={false} />
++      <ProfileTabs user={user} posts={posts} reposts={reposts} films={films} acted={acted} own={false} />
+     </>
+   );
+ }
+diff --git a/src/components/ActedFilms.tsx b/src/components/ActedFilms.tsx
+new file mode 100644
+index 0000000..0c177d9
+--- /dev/null
++++ b/src/components/ActedFilms.tsx
+@@ -0,0 +1,50 @@
++/* eslint-disable @next/next/no-img-element */
++import { Clapperboard, Heart, MessageCircle } from 'lucide-react';
++import type { FilmView } from '@/lib/films';
++import { mediaUrl } from '@/lib/media';
++import Link from 'next/link';
++
++/** Film yang diperankan siswa, tampil di tab profil. */
++export function ActedFilms({ films, name, own }: { films: FilmView[]; name: string; own: boolean }) {
++  if (!films.length) {
++    return (
++      <div className="flex flex-col items-center px-8 py-16 text-center text-white/50">
++        <div className="mb-4 grid h-16 w-16 place-items-center rounded-full bg-white/10 ring-1 ring-white/10">
++          <Clapperboard size={28} />
++        </div>
++        <p className="font-semibold text-white/70">{own ? 'Kamu belum memerankan film apa pun.' : `${name} belum memerankan film apa pun.`}</p>
++        <p className="mt-1 text-sm">{own ? 'Minta pembuat film menambahkan namamu sebagai pemeran.' : 'Film yang dia perankan akan muncul di sini.'}</p>
++      </div>
++    );
++  }
++  return (
++    <section className="p-3">
++      <div className="mb-3 flex items-center gap-2 px-1">
++        <Clapperboard size={18} />
++        <h3 className="text-[17px] font-extrabold">Film yang dimainkan</h3>
++        <span className="ml-auto rounded-full bg-white/10 px-2.5 py-0.5 text-[12px] font-bold text-white/70">{films.length}</span>
++      </div>
++      <div className="grid grid-cols-2 gap-3 min-[420px]:grid-cols-3">
++        {films.map((f) => (
++          <Link
++            key={f.id}
++            href={`/film/${f.id}`}
++            aria-label={f.title || 'Buka film'}
++            className="group relative block overflow-hidden rounded-2xl border border-white/10 bg-white/5 transition duration-300 hover:-translate-y-0.5 hover:border-white/30"
++            style={{ aspectRatio: '2 / 3' }}
++          >
++            <img src={mediaUrl(f.thumb ?? f.poster.file)} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
++            <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black via-black/60 to-transparent" />
++            <div className="absolute inset-x-0 bottom-0 p-2.5">
++              {f.title && <p className="film-title line-clamp-2 text-[19px] leading-none">{f.title}</p>}
++              <div className="mt-1.5 flex items-center gap-3 text-[11px] font-semibold text-white/70">
++                <span className="flex items-center gap-1"><Heart size={11} className="fill-rose-500 text-rose-500" /> {f.favCount}</span>
++                <span className="flex items-center gap-1"><MessageCircle size={11} /> {f.commentCount}</span>
++              </div>
++            </div>
++          </Link>
++        ))}
++      </div>
++    </section>
++  );
++}
+diff --git a/src/components/CastPicker.tsx b/src/components/CastPicker.tsx
+new file mode 100644
+index 0000000..2504d5a
+--- /dev/null
++++ b/src/components/CastPicker.tsx
+@@ -0,0 +1,64 @@
++'use client';
++import { Search, X } from 'lucide-react';
++import { useEffect, useMemo, useState } from 'react';
++import { Avatar } from './Avatar';
++
++interface Student { id: string; name: string; role: string; avatar: string | null }
++
++/** Pilih pemeran dari siswa yang sudah terdaftar (tanpa mengetik nama). value = daftar id. */
++export function CastPicker({ value, onChange, disabled = false }: { value: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
++  const [users, setUsers] = useState<Student[] | null>(null);
++  const [q, setQ] = useState('');
++
++  useEffect(() => {
++    let live = true;
++    fetch('/api/users')
++      .then((r) => (r.ok ? r.json() : []))
++      .then((list: Student[]) => live && setUsers(list))
++      .catch(() => live && setUsers([]));
++    return () => { live = false; };
++  }, []);
++
++  const byId = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users]);
++  const picked = value.map((id) => byId.get(id)).filter((u): u is Student => !!u);
++  const choices = (users ?? []).filter((u) => !value.includes(u.id) && u.name.toLowerCase().includes(q.trim().toLowerCase()));
++  const add = (id: string) => onChange([...value, id]);
++  const remove = (id: string) => onChange(value.filter((x) => x !== id));
++
++  return (
++    <div className="space-y-3">
++      {picked.length > 0 && (
++        <div className="flex flex-wrap gap-2">
++          {picked.map((u) => (
++            <button key={u.id} type="button" disabled={disabled} onClick={() => remove(u.id)} aria-label={`Hapus ${u.name} dari pemeran`} className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 py-1 pl-1 pr-2.5 text-[13px] font-semibold transition hover:bg-white/20">
++              <Avatar user={u} size={24} />
++              <span className="max-w-[120px] truncate">{u.name}</span>
++              <X size={14} className="text-white/60" />
++            </button>
++          ))}
++        </div>
++      )}
++
++      <div className="relative">
++        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
++        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama siswa…" disabled={disabled} className="input !pl-10" />
++      </div>
++
++      <div className="max-h-56 overflow-y-auto rounded-2xl border border-white/10">
++        {users === null ? (
++          <p className="px-4 py-5 text-center text-sm text-white/50">Memuat daftar siswa…</p>
++        ) : choices.length === 0 ? (
++          <p className="px-4 py-5 text-center text-sm text-white/50">{q ? 'Tidak ada siswa dengan nama itu.' : 'Semua siswa sudah dipilih.'}</p>
++        ) : (
++          choices.map((u) => (
++            <button key={u.id} type="button" disabled={disabled} onClick={() => add(u.id)} className="flex w-full items-center gap-3 border-b border-white/5 px-3 py-2 text-left transition last:border-b-0 hover:bg-white/5">
++              <Avatar user={u} size={32} />
++              <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{u.name}</span>
++              <span className="text-[12px] font-bold text-white/40">Tambah</span>
++            </button>
++          ))
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/EditFilmDialog.tsx b/src/components/EditFilmDialog.tsx
+index 5e48876..6c42a3a 100644
+--- a/src/components/EditFilmDialog.tsx
++++ b/src/components/EditFilmDialog.tsx
+@@ -1,6 +1,7 @@
+ 'use client';
+ import { useEffect, useRef, useState } from 'react';
+ import type { FilmView } from '@/lib/films';
++import { CastPicker } from './CastPicker';
+ 
+ // Sama dengan batas di server (lib/films.ts). Jangan impor nilainya dari sana: file itu memuat database.
+ const MAX_FILM_TITLE = 80;
+@@ -11,6 +12,7 @@ export function EditFilmDialog({ film, onClose, onSaved }: { film: FilmView; onC
+   const gallery = film.kind === 'galeri';
+   const [title, setTitle] = useState(film.title);
+   const [desc, setDesc] = useState(film.description);
++  const [cast, setCast] = useState<string[]>(film.cast.map((u) => u.id));
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState('');
+   const first = useRef<HTMLInputElement>(null);
+@@ -30,7 +32,7 @@ export function EditFilmDialog({ film, onClose, onSaved }: { film: FilmView; onC
+     const res = await fetch(`/api/films/${film.id}`, {
+       method: 'PATCH',
+       headers: { 'Content-Type': 'application/json' },
+-      body: JSON.stringify({ title, description: desc }),
++      body: JSON.stringify({ title, description: desc, ...(gallery ? {} : { cast }) }),
+     }).catch(() => null);
+     const data = await res?.json().catch(() => ({}));
+     if (res?.ok) {
+@@ -50,7 +52,7 @@ export function EditFilmDialog({ film, onClose, onSaved }: { film: FilmView; onC
+       onKeyDown={(e) => { if (e.key === 'Escape' && !busy) onClose(); }}
+     >
+       <button aria-label="Tutup" onClick={() => !busy && onClose()} className="dialog-fade absolute inset-0 bg-black/70 backdrop-blur-sm" />
+-      <form onSubmit={save} className="dialog-pop relative w-full max-w-md space-y-4 rounded-[28px] border border-white/10 bg-[#141517] p-6 shadow-2xl shadow-black/60">
++      <form onSubmit={save} className="dialog-pop relative max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-[28px] border border-white/10 bg-[#141517] p-6 shadow-2xl shadow-black/60">
+         <p className="text-lg font-bold">{gallery ? 'Edit foto' : 'Edit film'}</p>
+ 
+         <label className="block">
+@@ -69,6 +71,13 @@ export function EditFilmDialog({ film, onClose, onSaved }: { film: FilmView; onC
+           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={MAX_FILM_DESC} rows={5} className="input resize-none" />
+         </label>
+ 
++        {!gallery && (
++          <div>
++            <p className="mb-1.5 text-sm font-semibold text-white/60">Pemeran</p>
++            <CastPicker value={cast} onChange={setCast} disabled={busy} />
++          </div>
++        )}
++
+         {error && <p className="text-sm text-red-400">{error}</p>}
+         <div className="flex gap-3 pt-1">
+           <button type="button" disabled={busy} onClick={onClose} className="btn btn-ghost flex-1">Batal</button>
+diff --git a/src/components/FilmCard.tsx b/src/components/FilmCard.tsx
+index 7bc5055..a6306d5 100644
+--- a/src/components/FilmCard.tsx
++++ b/src/components/FilmCard.tsx
+@@ -8,6 +8,7 @@ import type { FilmView } from '@/lib/films';
+ import { fullDate, timeAgo } from '@/lib/format';
+ import { mediaUrl } from '@/lib/media';
+ import { EditFilmDialog } from './EditFilmDialog';
++import { FilmCast } from './FilmCast';
+ import { MediaView } from './MediaView';
+ import { MoreMenu } from './MoreMenu';
+ 
+@@ -129,6 +130,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
+ 
+         {film.title && <h2 className={`${titleClass} mt-3 ${gallery ? 'text-2xl' : 'text-[44px]'}`}>{film.title}</h2>}
+         {film.description && <p className="mt-2 whitespace-pre-wrap break-words text-[17px] leading-snug">{film.description}</p>}
++        <FilmCast cast={film.cast} />
+         {poster}
+         <p className="mt-3 text-[15px] text-white/50" suppressHydrationWarning>{fullDate(film.createdAt)}</p>
+ 
+@@ -160,6 +162,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
+           {film.title && <h3 className={`${titleClass} mt-0.5 ${gallery ? 'text-lg' : 'text-[30px]'}`}>{film.title}</h3>}
+           {film.description && <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[15px] leading-[1.45]">{film.description}</p>}
+         </Link>
++        <FilmCast cast={film.cast} />
+         {poster}
+ 
+         <div className="-ml-2 mt-1 flex max-w-sm justify-between">
+diff --git a/src/components/FilmCast.tsx b/src/components/FilmCast.tsx
+new file mode 100644
+index 0000000..ac3bce0
+--- /dev/null
++++ b/src/components/FilmCast.tsx
+@@ -0,0 +1,23 @@
++import Link from 'next/link';
++import type { PublicUser } from '@/lib/types';
++import { Avatar } from './Avatar';
++
++/** Deretan pemeran film: foto bulat berbingkai + nama. Tap = buka profil siswa itu. */
++export function FilmCast({ cast }: { cast: PublicUser[] }) {
++  if (!cast.length) return null;
++  return (
++    <div className="mt-3">
++      <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">Pemeran</p>
++      <div className="-mx-1 mt-2 flex gap-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
++        {cast.map((u) => (
++          <Link key={u.id} href={`/u/${u.id}`} aria-label={`Profil ${u.name}`} className="group flex w-[68px] shrink-0 flex-col items-center gap-1.5">
++            <span className="block rounded-full border-2 border-white/30 p-[3px] transition group-hover:border-white group-active:scale-95">
++              <Avatar user={u} size={52} />
++            </span>
++            <span className="w-full truncate text-center text-[12px] font-semibold text-white/80">{u.name}</span>
++          </Link>
++        ))}
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/NewFilmForm.tsx b/src/components/NewFilmForm.tsx
+index 2413ad7..4009119 100644
+--- a/src/components/NewFilmForm.tsx
++++ b/src/components/NewFilmForm.tsx
+@@ -3,6 +3,7 @@ import { ImagePlus, X } from 'lucide-react';
+ import { useRouter } from 'next/navigation';
+ import { useEffect, useRef, useState } from 'react';
+ import { uploadMedia } from '@/lib/media';
++import { CastPicker } from './CastPicker';
+ 
+ const MAX_TITLE = 80;
+ const MAX_DESC = 500;
+@@ -13,6 +14,7 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
+   const input = useRef<HTMLInputElement>(null);
+   const [title, setTitle] = useState('');
+   const [desc, setDesc] = useState('');
++  const [cast, setCast] = useState<string[]>([]);
+   const [file, setFile] = useState<File | null>(null);
+   const [preview, setPreview] = useState<string | null>(null);
+   const [busy, setBusy] = useState(false);
+@@ -36,7 +38,7 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
+       const res = await fetch('/api/films', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify({ title, description: desc, poster, kind }),
++        body: JSON.stringify({ title, description: desc, poster, kind, cast: gallery ? [] : cast }),
+       });
+       const data = await res.json().catch(() => ({}));
+       if (!res.ok) throw new Error(data.error ?? 'Gagal menyimpan');
+@@ -106,6 +108,13 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
+         />
+       </label>
+ 
++      {!gallery && (
++        <div>
++          <p className="mb-2 text-sm font-semibold text-white/60">Pemeran (opsional) <span className="font-normal text-white/40">{cast.length ? `${cast.length} dipilih` : ''}</span></p>
++          <CastPicker value={cast} onChange={setCast} disabled={busy} />
++        </div>
++      )}
++
+       {progress !== null && (
+         <div aria-label="Progres unggahan">
+           <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+diff --git a/src/components/ProfileTabs.tsx b/src/components/ProfileTabs.tsx
+index d263f08..5a63949 100644
+--- a/src/components/ProfileTabs.tsx
++++ b/src/components/ProfileTabs.tsx
+@@ -1,33 +1,24 @@
+ 'use client';
+-import { Heart, LayoutList, Play, Repeat2 } from 'lucide-react';
+-import Link from 'next/link';
++import { Clapperboard, Heart, LayoutList, Repeat2 } from 'lucide-react';
+ import { useState } from 'react';
+ import type { FilmView } from '@/lib/films';
+ import type { PostView, RepostEntry } from '@/lib/queries';
+ import type { PublicUser } from '@/lib/types';
++import { ActedFilms } from './ActedFilms';
+ import { CommentItem } from './CommentItem';
+ import { FavoriteFilms } from './FavoriteFilms';
+ import { PostCard } from './PostCard';
+ import { TabBar } from './TabBar';
+-import { mediaUrl } from '@/lib/media';
+ 
+-type Tab = 'posts' | 'reels' | 'reposts' | 'films';
++type Tab = 'posts' | 'acted' | 'reposts' | 'films';
+ 
+ export function ProfileTabs({
+-  user, posts, reposts, films, own,
+-}: { user: PublicUser; posts: PostView[]; reposts: RepostEntry[]; films: FilmView[]; own: boolean }) {
++  user, posts, reposts, films, acted, own,
++}: { user: PublicUser; posts: PostView[]; reposts: RepostEntry[]; films: FilmView[]; acted: FilmView[]; own: boolean }) {
+   const [tab, setTab] = useState<Tab>('posts');
+-  // Reels = video yang dia posting + video orang lain yang dia posting ulang, terbaru dulu.
+-  const reels = [
+-    ...posts.filter((p) => p.media?.type === 'video').map((p) => ({ post: p, reposted: false, at: p.createdAt })),
+-    ...reposts.flatMap((r) => (r.kind === 'post' && r.post.media?.type === 'video' ? [{ post: r.post, reposted: true, at: r.at }] : [])),
+-  ]
+-    .filter((e, i, all) => all.findIndex((x) => x.post.id === e.post.id) === i)
+-    .sort((a, b) => b.at - a.at);
+-
+   const tabs = [
+     { key: 'posts' as const, label: 'Postingan', Icon: LayoutList },
+-    { key: 'reels' as const, label: 'Reels', Icon: Play },
++    { key: 'acted' as const, label: 'Film dimainkan', Icon: Clapperboard },
+     { key: 'reposts' as const, label: 'Posting ulang', Icon: Repeat2 },
+     { key: 'films' as const, label: 'Film favorit', Icon: Heart },
+   ];
+@@ -43,29 +34,7 @@ export function ProfileTabs({
+           : <Empty text={own ? 'Kamu belum posting apa-apa. Tap Posting di bawah untuk mulai.' : `${user.name} belum posting apa-apa.`} />
+       )}
+ 
+-      {tab === 'reels' && (
+-        reels.length
+-          ? (
+-            <div className="grid grid-cols-3 gap-0.5 p-0.5">
+-              {reels.map(({ post, reposted }) => (
+-                <Link key={post.id} href={`/reels?v=${post.id}`} aria-label={`Buka reel ${post.author.name}`} className="relative block aspect-[9/16] overflow-hidden bg-white/5">
+-                  <video src={`${mediaUrl(post.media!.file)}#t=0.1`} muted playsInline preload="metadata" className="pointer-events-none h-full w-full object-cover" />
+-                  <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/70 to-transparent" />
+-                  {reposted && <Repeat2 size={16} strokeWidth={2.6} className="absolute right-1.5 top-1.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]" aria-label="Posting ulang" />}
+-                  <span className="absolute bottom-1.5 left-2 flex items-center gap-1 text-[12px] font-bold drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
+-                    <Heart size={13} fill="white" strokeWidth={0} /> {post.likeCount}
+-                  </span>
+-                </Link>
+-              ))}
+-            </div>
+-          )
+-          : (
+-            <Empty
+-              text={own ? 'Belum ada Reels kamu.' : `${user.name} belum punya Reels.`}
+-              hint={own ? 'Video yang kamu posting atau posting ulang dari Reels muncul di sini.' : undefined}
+-            />
+-          )
+-      )}
++      {tab === 'acted' && <ActedFilms films={acted} name={user.name} own={own} />}
+ 
+       {tab === 'reposts' && (
+         reposts.length
+diff --git a/src/lib/filmCast.ts b/src/lib/filmCast.ts
+new file mode 100644
+index 0000000..bd8734a
+--- /dev/null
++++ b/src/lib/filmCast.ts
+@@ -0,0 +1,57 @@
++import { sql } from './db';
++import { rowUser, userCols } from './queries';
++import type { PublicUser } from './types';
++
++/* eslint-disable @typescript-eslint/no-explicit-any */
++type Row = Record<string, any>;
++
++export const MAX_CAST = 30;
++
++/** Migrasi ringan (sekali per instance): tabel pemeran film dibuat otomatis. */
++let done: Promise<void> | null = null;
++export function ensureFilmCast(): Promise<void> {
++  return (done ??= (async () => {
++    await sql`create table if not exists film_cast (
++      film_id text not null references films(id) on delete cascade,
++      user_id text not null references users(id) on delete cascade,
++      created_at bigint not null,
++      primary key (film_id, user_id))`;
++    await sql`create index if not exists film_cast_user_idx on film_cast (user_id)`;
++    await sql`alter table film_cast enable row level security`;
++  })().catch((e) => { done = null; throw e; }));
++}
++
++/** Pemeran tiap film (siswa terdaftar), urut sesuai waktu ditambahkan. */
++export async function castOf(filmIds: string[]): Promise<Map<string, PublicUser[]>> {
++  const out = new Map<string, PublicUser[]>();
++  if (!filmIds.length) return out;
++  await ensureFilmCast();
++  const rows = await sql<Row[]>`
++    select c.film_id, ${userCols()}
++    from film_cast c join users u on u.id = c.user_id
++    where c.film_id in ${sql(filmIds)}
++    order by c.created_at, u.name`;
++  for (const r of rows) {
++    const list = out.get(r.filmId) ?? [];
++    list.push(rowUser(r));
++    out.set(r.filmId, list);
++  }
++  return out;
++}
++
++/** Ganti seluruh daftar pemeran satu film. Hanya id siswa yang benar-benar terdaftar yang disimpan. */
++export async function setCast(filmId: string, input: unknown): Promise<void> {
++  await ensureFilmCast();
++  const ids = Array.isArray(input)
++    ? Array.from(new Set(input.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 100))).slice(0, MAX_CAST)
++    : [];
++  await sql.begin(async (tx) => {
++    await tx`delete from film_cast where film_id = ${filmId}`;
++    if (!ids.length) return;
++    const now = Date.now();
++    await tx`
++      insert into film_cast (film_id, user_id, created_at)
++      select ${filmId}, id, ${now} from users where id in ${tx(ids)}
++      on conflict do nothing`;
++  });
++}
+diff --git a/src/lib/films.ts b/src/lib/films.ts
+index f531230..5df5376 100644
+--- a/src/lib/films.ts
++++ b/src/lib/films.ts
+@@ -1,4 +1,5 @@
+ import { sql } from './db';
++import { castOf, ensureFilmCast } from './filmCast';
+ import { GONE, rowUser, userCols } from './queries';
+ import type { Media, PublicUser } from './types';
+ 
+@@ -26,6 +27,8 @@ export interface FilmView {
+   /** Hanya siswa/admin yang bisa menjadikan film favorit. */
+   canFavorite: boolean;
+   canDelete: boolean;
++  /** Siswa yang memerankan film ini (dipilih dari siswa terdaftar). */
++  cast: PublicUser[];
+ }
+ export interface FilmCommentView {
+   id: string;
+@@ -38,7 +41,8 @@ export interface FilmCommentView {
+ 
+ const SOMEONE: PublicUser = { id: 'guest', role: 'guest', name: 'Someone', bio: '', avatar: null, cover: null };
+ 
+-async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string; kind?: FilmKind }): Promise<FilmView[]> {
++async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string; actedBy?: string; kind?: FilmKind }): Promise<FilmView[]> {
++  if (o.actedBy) await ensureFilmCast();
+   const rows = await sql<Row[]>`
+     select f.id, f.kind, f.title, f.description, f.author_id, f.poster_file, f.poster_w, f.poster_h, f.poster_thumb, f.created_at, ${userCols()},
+       (select count(*) from film_favorites x where x.film_id = f.id)::int as fav_count,
+@@ -47,9 +51,11 @@ async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string
+     from films f
+     left join users u on u.id = f.author_id
+     ${o.favoriteOf ? sql`join film_favorites mine on mine.film_id = f.id and mine.user_id = ${o.favoriteOf}` : sql``}
++    ${o.actedBy ? sql`join film_cast played on played.film_id = f.id and played.user_id = ${o.actedBy}` : sql``}
+     where true ${o.id ? sql`and f.id = ${o.id}` : sql``} ${o.kind ? sql`and f.kind = ${o.kind}` : sql``}
+     order by ${o.favoriteOf ? sql`mine.created_at` : sql`f.created_at`} desc
+     limit 200`;
++  const cast = await castOf(rows.map((r) => r.id as string));
+   return rows.map((r): FilmView => ({
+     id: r.id,
+     kind: r.kind,
+@@ -64,6 +70,7 @@ async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string
+     commentCount: r.commentCount,
+     canFavorite: me.role !== 'guest',
+     canDelete: me.role === 'admin' || r.authorId === me.id,
++    cast: cast.get(r.id) ?? [],
+   }));
+ }
+ 
+@@ -71,6 +78,9 @@ export const listFilms = (me: PublicUser, kind: FilmKind = 'film') => selectFilm
+ /** Film yang dijadikan favorit (diposting ulang) oleh satu pengguna, terbaru dulu. */
+ export const listFavoriteFilms = (me: PublicUser, userId: string) => selectFilms(me, { favoriteOf: userId });
+ 
++/** Film yang diperankan satu siswa, terbaru dulu. */
++export const listActedFilms = (me: PublicUser, userId: string) => selectFilms(me, { actedBy: userId, kind: 'film' });
++
+ export async function getFilm(me: PublicUser, id: string) {
+   const [film] = await selectFilms(me, { id });
+   if (!film) return null;
+diff --git a/supabase/schema.sql b/supabase/schema.sql
+index e2d45f8..7820019 100644
+--- a/supabase/schema.sql
++++ b/supabase/schema.sql
+@@ -136,6 +136,14 @@ create table if not exists film_favorites (
+   primary key (film_id, user_id)
+ );
+ create index if not exists film_favorites_user_idx on film_favorites (user_id, created_at desc);
++-- Pemeran film (siswa terdaftar)
++create table if not exists film_cast (
++  film_id text not null references films(id) on delete cascade,
++  user_id text not null references users(id) on delete cascade,
++  created_at bigint not null,
++  primary key (film_id, user_id)
++);
++create index if not exists film_cast_user_idx on film_cast (user_id);
+ create table if not exists film_comments (
+   id text primary key,
+   film_id text not null references films(id) on delete cascade,

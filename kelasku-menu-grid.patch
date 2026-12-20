@@ -1,0 +1,19 @@
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index a8b1686..002ff92 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -41,11 +41,11 @@ export default async function Home() {
+             <span className="min-w-0 flex-1 truncate">{gradText}</span>
+             <span className="text-white/40">›</span>
+           </Link>
+-          <nav aria-label="Pintasan" className="-mx-3 mt-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
++          <nav aria-label="Pintasan" className="mt-3 grid grid-cols-4 gap-2">
+             {shortcuts.map(({ href, label, Icon, badge }) => (
+-              <Link key={href} href={href} className="relative flex w-[72px] shrink-0 snap-start flex-col items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] py-3 text-[12px] font-bold transition hover:bg-white/10 active:scale-95">
++              <Link key={href} href={href} className="relative flex min-w-0 flex-col items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] px-1 py-3 text-[12px] font-bold transition hover:bg-white/10 active:scale-95">
+                 <Icon size={22} className="text-white/70" />
+-                <span>{label}</span>
++                <span className="max-w-full truncate">{label}</span>
+                 {badge > 0 && <span className="absolute right-1.5 top-1.5 min-w-[18px] rounded-full bg-white px-1 text-center text-[10px] font-extrabold text-black">{badge}</span>}
+               </Link>
+             ))}

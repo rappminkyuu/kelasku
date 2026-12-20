@@ -84,6 +84,8 @@ export async function pushChatMessage(
   text: string,
   media: 'image' | 'video' | 'audio' | null,
   sticker: string | null,
+  /** Nama samaran (Identitas Rahasia) yang dipakai di notifikasi grup menggantikan nama asli pengirim. */
+  aliasName?: string,
 ) {
   try {
     const [chat] = await sql<Row[]>`select kind, name from chats where id = ${chatId}`;
@@ -95,7 +97,7 @@ export async function pushChatMessage(
       members.map((m) => m.userId as string),
       {
         title: group ? String(chat.name) : sender.name,
-        body: group ? `${sender.name.split(' ')[0]}: ${what}` : what,
+        body: group ? `${(aliasName ?? sender.name).split(' ')[0]}: ${what}` : what,
         url: `/chat/${chatId}`,
         tag: `chat:${chatId}`,
       },

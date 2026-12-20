@@ -1,4 +1,6 @@
-import { randomUUID } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
+import { appSecret } from './auth';
+import { ensureChatExtras } from './chatExtras';
 import { sql } from './db';
 import { removeUpload } from './files';
 import { GONE, rowMedia, rowUser, userCols } from './queries';
@@ -71,6 +73,10 @@ export interface ReplyRef {
   text: string;
   media: 'image' | 'video' | 'audio' | null;
   sticker: boolean;
+  /** Pesan yang dikutip milikmu sendiri. */
+  mine: boolean;
+  /** Pesan yang dikutip sudah dihapus untuk semua orang. */
+  deleted: boolean;
 }
 export interface ReactionView { emoji: string; count: number; mine: boolean }
 
@@ -92,6 +98,8 @@ export interface MessageView {
   /** Nama file stiker (kalau pesan ini stiker). */
   sticker: string | null;
   system: boolean;
+  /** Dihapus untuk semua orang: isi dikosongkan, hanya tersisa penanda. */
+  deleted: boolean;
   createdAt: number;
   mine: boolean;
   sender: PublicUser;
@@ -107,6 +115,8 @@ export interface ChatInfo {
   other: PublicUser | null;
   /** Ruang tongkrongan: anggota diatur otomatis dari jenis kelamin, tidak bisa diubah manual. */
   locked: boolean;
+  /** Identitas Rahasiamu di grup ini (hanya untukmu); null = belum dibuat. */
+  myAlias: string | null;
 }
 export interface Presence {
   /** Status lawan bicara (null di grup). */
@@ -133,39 +143,56 @@ export interface ChatSummary {
 
 const mediaLabel = (m: Media | null) => (m ? (m.type === 'audio' ? 'Pesan suara' : m.type === 'video' ? 'Video' : 'Foto') : '');
 
+export const MAX_ALIAS = 24;
+
+/** Id samaran stabil per (grup, akun); tidak bisa ditebak dari id akun asli karena memakai HMAC rahasia server. */
+const pseudoId = (chatId: string, userId: string) =>
+  `sx-${createHmac('sha256', appSecret()).update(`${chatId}:${userId}`).digest('hex').slice(0, 12)}`;
+const secretUser = (chatId: string, userId: string, alias: string): PublicUser => ({
+  id: pseudoId(chatId, userId), role: 'student', name: alias, bio: '', avatar: null, cover: null, username: null, secret: true,
+});
+
 /** Kutipan hanya menampilkan isi pesan yang memang boleh dilihat anggota (sejak ia bergabung). */
-const replyOf = (r: Row, joinedAt: number): ReplyRef | null => {
+const replyOf = (r: Row, joinedAt: number, chatId: string, meId: string): ReplyRef | null => {
   if (!r.replyTo) return null;
   const visible = Number(r.rmAt) >= joinedAt;
+  const deleted = !!r.rmDeleted;
+  const secret = !!r.rmAlias && !!r.rmSender;
   return {
     id: r.replyTo,
-    senderId: r.rmSender ?? '',
-    senderName: r.rmName ?? GONE.name,
-    text: visible ? r.rmText ?? '' : '',
-    media: visible ? r.rmMedia ?? null : null,
-    sticker: visible && !!r.rmSticker,
+    senderId: secret ? pseudoId(chatId, r.rmSender) : r.rmSender ?? '',
+    senderName: secret ? r.rmAlias : r.rmName ?? GONE.name,
+    text: visible && !deleted ? r.rmText ?? '' : '',
+    media: visible && !deleted ? r.rmMedia ?? null : null,
+    sticker: visible && !deleted && !!r.rmSticker,
+    mine: r.rmSender === meId,
+    deleted,
   };
 };
 
-const viewMessage = (meId: string, r: Row, joinedAt = 0): MessageView => ({
-  id: r.id,
-  replyTo: replyOf(r, joinedAt),
-  story: r.storyId
-    ? {
-        id: r.storyId,
-        kind: r.storyKind === 'mention' ? 'mention' : 'reply',
-        ownerId: r.storyFile ? r.storyOwner ?? null : null,
-        media: r.storyFile ? { type: r.storyType, file: r.storyFile } : null,
-      }
-    : null,
-  text: r.text,
-  media: rowMedia(r),
-  sticker: r.sticker ?? null,
-  system: r.system,
-  createdAt: r.createdAt,
-  mine: r.senderId === meId,
-  sender: rowUser(r),
-});
+const viewMessage = (meId: string, r: Row, joinedAt = 0, chatId = ''): MessageView => {
+  const deleted = !!r.deletedAt;
+  return {
+    id: r.id,
+    replyTo: deleted ? null : replyOf(r, joinedAt, chatId, meId),
+    story: r.storyId && !deleted
+      ? {
+          id: r.storyId,
+          kind: r.storyKind === 'mention' ? 'mention' : 'reply',
+          ownerId: r.storyFile ? r.storyOwner ?? null : null,
+          media: r.storyFile ? { type: r.storyType, file: r.storyFile } : null,
+        }
+      : null,
+    text: deleted ? '' : r.text,
+    media: deleted ? null : rowMedia(r),
+    sticker: deleted ? null : r.sticker ?? null,
+    system: r.system,
+    deleted,
+    createdAt: r.createdAt,
+    mine: r.senderId === meId,
+    sender: r.alias && r.senderId && !r.system ? secretUser(chatId, r.senderId, r.alias) : rowUser(r),
+  };
+};
 
 function chatInfo(chat: Row, members: PublicUser[], meId: string): ChatInfo {
   const other = chat.kind === 'dm' ? members.find((m) => m.id !== meId) ?? null : null;
@@ -178,10 +205,12 @@ function chatInfo(chat: Row, members: PublicUser[], meId: string): ChatInfo {
     members,
     other,
     locked: !!chat.hangout,
+    myAlias: chat.kind === 'group' ? chat.myAlias ?? null : null,
   };
 }
 
 export async function listChats(meId: string): Promise<ChatSummary[]> {
+  await ensureChatExtras();
   const chats = await sql<Row[]>`
     select c.id, c.kind, c.name, c.avatar, c.creator_id, c.created_at, cm.joined_at, cm.read_at
     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}`;
@@ -191,20 +220,21 @@ export async function listChats(meId: string): Promise<ChatSummary[]> {
     sql<Row[]>`select cm.chat_id, ${userCols()} from chat_members cm join users u on u.id = cm.user_id
                where cm.chat_id in ${sql(ids)} order by cm.joined_at`,
     sql<Row[]>`
-      select distinct on (m.chat_id) m.chat_id, m.text, m.system, m.sender_id, m.media_type, m.sticker, m.created_at, u.name as sender_name
+      select distinct on (m.chat_id) m.chat_id, m.text, m.system, m.sender_id, m.media_type, m.sticker, m.created_at, m.deleted_at, coalesce(m.alias, u.name) as sender_name
       from messages m
       join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId} and m.created_at >= cm.joined_at
       left join users u on u.id = m.sender_id
       where m.chat_id in ${sql(ids)}
+        and not exists (select 1 from message_hidden h where h.message_id = m.id and h.user_id = ${meId})
       order by m.chat_id, m.created_at desc`,
     sql<Row[]>`
       select m.chat_id, count(*)::int as n
       from messages m
       join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId}
-      where m.chat_id in ${sql(ids)} and not m.system and m.sender_id <> ${meId}
+      where m.chat_id in ${sql(ids)} and not m.system and m.deleted_at is null and m.sender_id <> ${meId}
         and m.created_at > cm.read_at and m.created_at >= cm.joined_at
       group by m.chat_id`,
-    sql<Row[]>`select cm.chat_id, u.name, u.online_until, cm.typing_until
+    sql<Row[]>`select cm.chat_id, coalesce(cm.typing_as, u.name) as name, u.online_until, cm.typing_until
       from chat_members cm join users u on u.id = cm.user_id
       where cm.chat_id in ${sql(ids)} and u.id <> ${meId}`,
   ]);
@@ -216,8 +246,11 @@ export async function listChats(meId: string): Promise<ChatSummary[]> {
       const last = lasts.find((l) => l.chatId === c.id);
       let preview = c.kind === 'group' ? 'Grup baru dibuat' : 'Mulai percakapan';
       if (last) {
-        const body = last.text || (last.sticker ? 'Stiker' : mediaLabel(last.mediaType ? { type: last.mediaType, file: '' } : null));
-        const who = last.system ? '' : last.senderId === meId ? 'Kamu' : c.kind === 'group' ? String(last.senderName ?? GONE.name).split(' ')[0] : '';
+        const gone = !!last.deletedAt;
+        const body = gone
+          ? (last.senderId === meId ? 'Kamu menghapus pesan ini' : 'Pesan ini telah dihapus')
+          : last.text || (last.sticker ? 'Stiker' : mediaLabel(last.mediaType ? { type: last.mediaType, file: '' } : null));
+        const who = last.system || gone ? '' : last.senderId === meId ? 'Kamu' : c.kind === 'group' ? String(last.senderName ?? GONE.name).split(' ')[0] : '';
         preview = who ? `${who}: ${body}` : body;
       }
       const here = live.filter((l) => l.chatId === c.id);
@@ -234,10 +267,11 @@ export async function listChats(meId: string): Promise<ChatSummary[]> {
 }
 
 export async function unreadTotal(meId: string) {
+  await ensureChatExtras();
   const [r] = await sql<Row[]>`
     select count(*)::int as n
     from messages m join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId}
-    where not m.system and m.sender_id <> ${meId} and m.created_at > cm.read_at and m.created_at >= cm.joined_at`;
+    where not m.system and m.deleted_at is null and m.sender_id <> ${meId} and m.created_at > cm.read_at and m.created_at >= cm.joined_at`;
   return r.n as number;
 }
 
@@ -246,16 +280,17 @@ export async function unreadTotal(meId: string) {
  * pesan dengan waktu sama ikut dikirim lagi (klien membuang duplikat lewat id).
  */
 export async function getChat(meId: string, chatId: string, after = 0) {
-  await ensureHangoutColumn();
+  await Promise.all([ensureHangoutColumn(), ensureChatExtras()]);
   const [chat] = await sql<Row[]>`
-    select c.id, c.kind, c.name, c.avatar, c.creator_id, c.hangout, cm.joined_at
+    select c.id, c.kind, c.name, c.avatar, c.creator_id, c.hangout, cm.joined_at, cm.alias as my_alias
     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
     where c.id = ${chatId}`;
   if (!chat) return null;
   const [members, rows, live] = await Promise.all([
     sql<Row[]>`select ${userCols()} from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId} order by cm.joined_at`,
     sql<Row[]>`
-      select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to,
+      select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to, m.alias, m.deleted_at,
+        rm.alias as rm_alias, rm.deleted_at as rm_deleted,
         rm.text as rm_text, rm.sticker as rm_sticker, rm.media_type as rm_media, rm.sender_id as rm_sender, rm.created_at as rm_at, ru.name as rm_name,
         m.story_id, m.story_kind, st.author_id as story_owner, st.media_type as story_type, st.media_file as story_file,
         ${userCols()}
@@ -265,8 +300,9 @@ export async function getChat(meId: string, chatId: string, after = 0) {
       left join users ru on ru.id = rm.sender_id
       left join stories st on st.id = m.story_id and st.created_at > ${Date.now() - 86_400_000}
       where m.chat_id = ${chatId} and m.created_at >= ${Math.max(after, chat.joinedAt)}
+        and not exists (select 1 from message_hidden h where h.message_id = m.id and h.user_id = ${meId})
       order by m.created_at desc limit 300`,
-    sql<Row[]>`select u.id, u.name, u.last_seen, u.online_until, cm.typing_until
+    sql<Row[]>`select u.id, coalesce(cm.typing_as, u.name) as name, u.last_seen, u.online_until, cm.typing_until
       from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId}`,
   ]);
   const now = Date.now();
@@ -284,11 +320,19 @@ export async function getChat(meId: string, chatId: string, after = 0) {
       select id from messages where chat_id = ${chatId} and created_at >= ${chat.joinedAt} order by created_at desc limit 300)
     group by r.message_id, r.emoji
     order by n desc, first_at`;
+  // Status pesan lama yang berubah (dihapus untuk semua / disembunyikan olehmu) ikut dikirim tiap polling.
+  const [gone, hid] = await Promise.all([
+    sql<Row[]>`select id from messages where chat_id = ${chatId} and created_at >= ${chat.joinedAt} and deleted_at is not null order by created_at desc limit 300`,
+    sql<Row[]>`select h.message_id from message_hidden h join messages m on m.id = h.message_id
+      where h.user_id = ${meId} and m.chat_id = ${chatId} order by m.created_at desc limit 300`,
+  ]);
   return {
     chat: chatInfo(chat, members.map(rowUser), meId),
-    messages: rows.reverse().map((r) => viewMessage(meId, r, chat.joinedAt)),
+    messages: rows.reverse().map((r) => viewMessage(meId, r, chat.joinedAt, chatId)),
     reactions: groupReactions(reacts),
     presence,
+    deleted: gone.map((r) => r.id as string),
+    hidden: hid.map((r) => r.messageId as string),
   };
 }
 
@@ -312,9 +356,10 @@ export function cleanEmoji(v: unknown): string | null {
  * Mengembalikan reaksi terbaru untuk pesan itu, dan `added` (emoji yang baru dipasang, kalau ada).
  */
 export async function reactToMessage(meId: string, chatId: string, messageId: string, emoji: string | null) {
+  await ensureChatExtras();
   const [m] = await sql<Row[]>`
     select m.id from messages m join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId}
-    where m.id = ${messageId} and m.chat_id = ${chatId} and not m.system and m.created_at >= cm.joined_at`;
+    where m.id = ${messageId} and m.chat_id = ${chatId} and not m.system and m.deleted_at is null and m.created_at >= cm.joined_at`;
   if (!m) return null;
   const [cur] = await sql<Row[]>`select emoji from message_reactions where message_id = ${messageId} and user_id = ${meId}`;
   let added: string | null = null;
@@ -344,36 +389,51 @@ const cleanText = (v: unknown) => (typeof v === 'string' ? v.replace(/\r\n/g, '\
 
 type Tx = Parameters<Parameters<typeof sql.begin>[1]>[0];
 
-async function pushMessage(tx: Tx, chatId: string, senderId: string, text: string, system = false, media: Media | null = null, sticker: string | null = null, replyTo: string | null = null) {
+async function pushMessage(tx: Tx, chatId: string, senderId: string, text: string, system = false, media: Media | null = null, sticker: string | null = null, replyTo: string | null = null, alias: string | null = null) {
+  await ensureChatExtras();
   const now = Date.now();
   const id = randomUUID();
   await tx`
-    insert into messages (id, chat_id, sender_id, text, system, sticker, media_type, media_file, media_w, media_h, media_dur, media_wave, reply_to, created_at)
-    values (${id}, ${chatId}, ${senderId}, ${text}, ${system}, ${sticker}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${media?.dur ?? null}, ${media?.wave ?? null}, ${replyTo}, ${now})`;
+    insert into messages (id, chat_id, sender_id, text, system, sticker, media_type, media_file, media_w, media_h, media_dur, media_wave, reply_to, alias, created_at)
+    values (${id}, ${chatId}, ${senderId}, ${text}, ${system}, ${sticker}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${media?.dur ?? null}, ${media?.wave ?? null}, ${replyTo}, ${alias}, ${now})`;
   await tx`update chats set updated_at = ${now} where id = ${chatId}`;
   return { id, createdAt: now };
 }
 
-export async function sendMessage(meId: string, chatId: string, rawText: unknown, media: Media | null, sticker: string | null = null, replyToId: string | null = null, storyId: string | null = null, storyKind: 'reply' | 'mention' = 'reply'): Promise<MessageView | null> {
+export async function sendMessage(meId: string, chatId: string, rawText: unknown, media: Media | null, sticker: string | null = null, replyToId: string | null = null, storyId: string | null = null, storyKind: 'reply' | 'mention' = 'reply', asSecret = false): Promise<MessageView | null> {
+  await ensureChatExtras();
   const text = sticker ? '' : cleanText(rawText);
   if (!text && !media && !sticker) return null;
   return sql.begin(async (tx) => {
-    const [mem] = await tx<Row[]>`select joined_at from chat_members where chat_id = ${chatId} and user_id = ${meId}`;
+    const [mem] = await tx<Row[]>`
+      select cm.joined_at, cm.alias, c.kind from chat_members cm join chats c on c.id = cm.chat_id
+      where cm.chat_id = ${chatId} and cm.user_id = ${meId}`;
     if (!mem) return null;
+    // Identitas Rahasia hanya berlaku di grup dan hanya kalau kamu sudah membuatnya.
+    const alias: string | null = asSecret && mem.kind === 'group' && mem.alias ? (mem.alias as string) : null;
     // Hanya pesan biasa di chat yang sama, yang memang terlihat olehmu. Kalau tidak valid, kutipan dibuang saja.
     let replyTo: ReplyRef | null = null;
     if (replyToId) {
       const [rm] = await tx<Row[]>`
-        select m.id, m.text, m.sticker, m.media_type, m.sender_id, u.name
+        select m.id, m.text, m.sticker, m.media_type, m.sender_id, m.alias, u.name
         from messages m left join users u on u.id = m.sender_id
-        where m.id = ${replyToId} and m.chat_id = ${chatId} and not m.system and m.created_at >= ${mem.joinedAt}`;
-      if (rm) replyTo = { id: rm.id, senderId: rm.senderId, senderName: rm.name ?? GONE.name, text: rm.text, media: rm.mediaType ?? null, sticker: !!rm.sticker };
+        where m.id = ${replyToId} and m.chat_id = ${chatId} and not m.system and m.deleted_at is null and m.created_at >= ${mem.joinedAt}
+          and not exists (select 1 from message_hidden h where h.message_id = m.id and h.user_id = ${meId})`;
+      if (rm) {
+        replyTo = {
+          id: rm.id, senderId: rm.alias ? pseudoId(chatId, rm.senderId) : rm.senderId, senderName: rm.alias ?? rm.name ?? GONE.name,
+          text: rm.text, media: rm.mediaType ?? null, sticker: !!rm.sticker, mine: rm.senderId === meId, deleted: false,
+        };
+      }
     }
-    const m = await pushMessage(tx, chatId, meId, text, false, sticker ? null : media, sticker, replyTo?.id ?? null);
+    const m = await pushMessage(tx, chatId, meId, text, false, sticker ? null : media, sticker, replyTo?.id ?? null, alias);
     if (storyId) await tx`update messages set story_id = ${storyId}, story_kind = ${storyKind} where id = ${m.id}`;
-    await tx`update chat_members set read_at = ${m.createdAt}, typing_until = 0 where chat_id = ${chatId} and user_id = ${meId}`;
+    await tx`update chat_members set read_at = ${m.createdAt}, typing_until = 0, typing_as = null where chat_id = ${chatId} and user_id = ${meId}`;
     const [u] = await tx<Row[]>`select ${userCols()} from users u where u.id = ${meId}`;
-    return { id: m.id, replyTo, text, media: sticker ? null : media, sticker, system: false, createdAt: m.createdAt, mine: true, sender: rowUser(u ?? {}) };
+    return {
+      id: m.id, replyTo, text, media: sticker ? null : media, sticker, system: false, deleted: false, createdAt: m.createdAt, mine: true,
+      sender: alias ? secretUser(chatId, meId, alias) : rowUser(u ?? {}),
+    };
   });
 }
 
@@ -496,4 +556,66 @@ export async function editGroup(meId: string, chatId: string, action: GroupOp): 
   });
   await Promise.all(orphanFiles.map(removeUpload));
   return result;
+}
+type SimpleResult = { ok: true; error?: undefined; status?: undefined } | { error: string; status: number; ok?: undefined };
+
+/**
+ * Hapus pesan. scope 'all' = untuk semua orang (hanya pengirim): isi dikosongkan, penanda "dihapus" tetap tampil.
+ * scope 'me' = hanya disembunyikan dari tampilanmu; anggota lain tetap melihatnya.
+ */
+export async function deleteMessage(meId: string, chatId: string, messageId: string, scope: 'me' | 'all'): Promise<SimpleResult> {
+  await ensureChatExtras();
+  const [m] = await sql<Row[]>`
+    select m.id, m.sender_id, m.media_file, m.deleted_at
+    from messages m join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId}
+    where m.id = ${messageId} and m.chat_id = ${chatId} and not m.system and m.created_at >= cm.joined_at`;
+  if (!m) return { error: 'Pesan tidak ditemukan', status: 404 };
+  if (scope === 'all') {
+    if (m.senderId !== meId) return { error: 'Hanya pengirim yang bisa menghapus untuk semua orang', status: 403 };
+    if (!m.deletedAt) {
+      await sql.begin(async (tx) => {
+        await tx`
+          update messages set deleted_at = ${Date.now()}, text = '', sticker = null, media_type = null, media_file = null,
+            media_w = null, media_h = null, media_dur = null, media_wave = null, story_id = null
+          where id = ${messageId}`;
+        await tx`delete from message_reactions where message_id = ${messageId}`;
+      });
+      await removeUpload(m.mediaFile);
+    }
+    return { ok: true };
+  }
+  await sql`insert into message_hidden (message_id, user_id, created_at) values (${messageId}, ${meId}, ${Date.now()}) on conflict do nothing`;
+  return { ok: true };
+}
+
+const normName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Atur Identitas Rahasia di sebuah grup (alias kosong / null = hapus).
+ * Pesan lama tetap memakai nama samaran yang tersimpan di pesan itu. Nama tidak boleh sama dengan
+ * nama asli anggota, alias anggota lain, atau alias yang pernah dipakai orang lain di grup ini.
+ */
+export async function setAlias(meId: string, chatId: string, raw: unknown): Promise<{ alias: string | null; error?: undefined; status?: undefined } | { error: string; status: number; alias?: undefined }> {
+  await ensureChatExtras();
+  const [mem] = await sql<Row[]>`
+    select c.kind from chat_members cm join chats c on c.id = cm.chat_id where cm.chat_id = ${chatId} and cm.user_id = ${meId}`;
+  if (!mem) return { error: 'Grup tidak ditemukan', status: 404 };
+  if (mem.kind !== 'group') return { error: 'Identitas Rahasia hanya ada di grup', status: 400 };
+  const alias = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_ALIAS) : '';
+  if (!alias) {
+    await sql`update chat_members set alias = null, typing_as = null where chat_id = ${chatId} and user_id = ${meId}`;
+    return { alias: null };
+  }
+  if (alias.length < 2) return { error: 'Nama rahasia minimal 2 karakter', status: 400 };
+  const want = normName(alias);
+  if (['kamu', 'admin', 'sistem', 'system', 'seseorang', 'someone'].includes(want)) return { error: 'Nama itu tidak bisa dipakai', status: 400 };
+  const taken = await sql<Row[]>`
+    select u.name as name, cm.alias as alias from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId} and cm.user_id <> ${meId}
+    union all
+    select '' as name, m.alias as alias from messages m where m.chat_id = ${chatId} and m.alias is not null and m.sender_id <> ${meId}`;
+  if (taken.some((t) => normName(String(t.name ?? '')) === want || (t.alias && normName(String(t.alias)) === want))) {
+    return { error: 'Nama itu sudah dipakai di grup ini, coba yang lain', status: 409 };
+  }
+  await sql`update chat_members set alias = ${alias} where chat_id = ${chatId} and user_id = ${meId}`;
+  return { alias };
 }

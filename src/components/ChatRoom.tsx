@@ -1,17 +1,19 @@
 'use client';
 import { AppleEmoji } from './AppleEmoji';
-import { ArrowLeft, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { clock, dayLabel, handleOf, sameDay } from '@/lib/format';
+import { clock, dayLabel, handleOf, lastSeenLabel, sameDay } from '@/lib/format';
 import { mediaUrl, uploadMedia } from '@/lib/media';
 import type { ChatInfo, MessageView, Presence, ReactionView, ReplyRef } from '@/lib/social';
+import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
 import { GroupAvatar } from './GroupAvatar';
 import { GroupInfo } from './GroupInfo';
 import { MediaView } from './MediaView';
 import { MessageMenu } from './MessageMenu';
+import { SecretIdentitySheet } from './SecretIdentitySheet';
 import { StickerPanel } from './StickerPanel';
 import { StoryMentionCard } from './StoryMentionCard';
 import { SwipeReply } from './SwipeReply';
@@ -23,11 +25,6 @@ type Msg = MessageView & { pending?: boolean; failed?: boolean; preview?: string
 const isTemp = (m: Msg) => m.id.startsWith('tmp-');
 const POLL_MS = 2500;
 
-const lastSeenLabel = (ts: number) => {
-  const day = dayLabel(ts).replace(/^(Hari|Kemarin)/, (w) => w.toLowerCase());
-  return `terakhir dilihat ${day} ${clock(ts)}`;
-};
-
 /** Pesan sungguhan urut waktu server; pesan yang sedang dikirim selalu di paling bawah. */
 const order = (list: Msg[]) => [
   ...list.filter((m) => !isTemp(m)).sort((a, b) => a.createdAt - b.createdAt),
@@ -36,7 +33,8 @@ const order = (list: Msg[]) => [
 
 type Reactions = Record<string, ReactionView[]>;
 
-const labelOf = (m: { text: string; sticker: string | boolean | null; media: { type: string } | string | null }) => {
+const labelOf = (m: { text: string; sticker: string | boolean | null; media: { type: string } | string | null; deleted?: boolean }) => {
+  if (m.deleted) return 'Pesan ini telah dihapus';
   if (m.text) return m.text;
   if (m.sticker) return 'Stiker';
   if (!m.media) return 'Pesan';
@@ -45,8 +43,11 @@ const labelOf = (m: { text: string; sticker: string | boolean | null; media: { t
 };
 
 const refOf = (m: Msg): ReplyRef => ({
-  id: m.id, senderId: m.sender.id, senderName: m.sender.name, text: m.text, media: m.media?.type ?? null, sticker: !!m.sticker,
+  id: m.id, senderId: m.sender.id, senderName: m.sender.name, text: m.text, media: m.media?.type ?? null, sticker: !!m.sticker, mine: m.mine, deleted: m.deleted,
 });
+
+/** Pesan yang dihapus untuk semua orang: isi dibuang, hanya penanda yang tersisa. */
+const blank = (m: Msg): Msg => ({ ...m, deleted: true, text: '', media: null, sticker: null, story: null, replyTo: null, preview: undefined });
 
 /** Pasang / ganti / lepas reaksiku secara lokal (sama aturannya dengan server: emoji sama = lepas). */
 function toggled(list: ReactionView[], emoji: string): ReactionView[] {
@@ -76,6 +77,11 @@ export function ChatRoom({
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [menuFor, setMenuFor] = useState<Msg | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [secretOn, setSecretOn] = useState(false);
+  const myAlias = chat.myAlias;
+  const asSecret = secretOn && !!myAlias;
   const [attach, setAttach] = useState<File | null>(null);
   const [attachUrl, setAttachUrl] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -100,6 +106,15 @@ export function ChatRoom({
   }, []);
 
   useLayoutEffect(() => toBottom(false), [toBottom]);
+
+  // Mode Identitas Rahasia diingat per grup di perangkat ini.
+  useEffect(() => {
+    try { setSecretOn(localStorage.getItem(`secret:${chatId}`) === '1'); } catch { /* penyimpanan diblokir */ }
+  }, [chatId]);
+  const setSecret = (on: boolean) => {
+    setSecretOn(on);
+    try { localStorage.setItem(`secret:${chatId}`, on ? '1' : '0'); } catch { /* penyimpanan diblokir */ }
+  };
 
   // Gulir ke bawah saat ada pesan baru, kecuali pengguna sedang membaca pesan lama.
   const lastLen = useRef(msgs.length);
@@ -127,10 +142,19 @@ export function ChatRoom({
             return;
           }
           if (res.ok && !stopped) {
-            const data = (await res.json()) as { chat: ChatInfo; messages: MessageView[]; reactions?: Reactions; presence: Presence };
+            const data = (await res.json()) as { chat: ChatInfo; messages: MessageView[]; reactions?: Reactions; presence: Presence; deleted?: string[]; hidden?: string[] };
             setChat(data.chat);
             setPresence(data.presence);
             if (data.reactions) setReactions(data.reactions);
+            // Pesan lama yang dihapus untuk semua orang / disembunyikan dari perangkat lain milikku.
+            if (data.deleted?.length || data.hidden?.length) {
+              const gone = new Set(data.deleted ?? []);
+              const hid = new Set(data.hidden ?? []);
+              setMsgs((prev) => {
+                if (!prev.some((m) => hid.has(m.id) || (gone.has(m.id) && !m.deleted))) return prev;
+                return prev.filter((m) => !hid.has(m.id)).map((m) => (gone.has(m.id) && !m.deleted ? blank(m) : m));
+              });
+            }
             if (data.messages.length) {
               lastTs.current = Math.max(lastTs.current, ...data.messages.map((m) => m.createdAt));
               setMsgs((prev) => {
@@ -161,9 +185,9 @@ export function ChatRoom({
 
   const postTyping = useCallback((on: boolean) => {
     void fetch(`/api/chats/${chatId}/typing`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }), keepalive: true,
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on, secret: asSecret }), keepalive: true,
     }).catch(() => {});
-  }, [chatId]);
+  }, [chatId, asSecret]);
 
   const stopTyping = useCallback(() => {
     clearTimeout(typingIdle.current);
@@ -184,6 +208,11 @@ export function ChatRoom({
   }
 
   useEffect(() => stopTyping, [stopTyping]);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2600);
+    return () => clearTimeout(t);
+  }, [note]);
 
   // Gelembung "mengetik" ikut terlihat kalau kamu sedang di dasar percakapan.
   const someoneTyping = presence.typing.length > 0;
@@ -191,7 +220,7 @@ export function ChatRoom({
     if (someoneTyping && stick.current) toBottom(true);
   }, [someoneTyping, toBottom]);
 
-  async function deliver(tmpId: string, body: string, file?: File, sticker?: string, replyToId?: string) {
+  async function deliver(tmpId: string, body: string, file?: File, sticker?: string, replyToId?: string, secret = false) {
     const fail = () => setMsgs((prev) => prev.map((m) => (m.id === tmpId ? { ...m, pending: false, failed: true } : m)));
     let media: { file: string; w?: number; h?: number; dur?: number; wave?: string } | undefined;
     if (file) {
@@ -207,7 +236,7 @@ export function ChatRoom({
     const res = await fetch(`/api/chats/${chatId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: body, media, sticker, replyTo: replyToId }),
+      body: JSON.stringify({ text: body, media, sticker, replyTo: replyToId, secret }),
     }).catch(() => null);
     if (res?.ok) {
       const { message } = (await res.json()) as { message: MessageView };
@@ -223,12 +252,17 @@ export function ChatRoom({
     }
   }
 
+  /** Pengirim sementara selagi pesan dikirim: nama samaran kalau mode rahasia menyala. */
+  const tmpSender = (): PublicUser => {
+    if (asSecret && myAlias) return { id: 'sx-me', role: 'student', name: myAlias, bio: '', avatar: null, cover: null, secret: true };
+    return chat.members.find((m) => m.id === meId) ?? { id: meId, role: 'student', name: 'Kamu', bio: '', avatar: null, cover: null };
+  };
+
   function send() {
     const body = text.trim();
     const file = attach;
     if (!body && !file) return;
     const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const me = chat.members.find((m) => m.id === meId);
     const reply = replyTo;
     let preview: string | undefined;
     if (file) {
@@ -236,10 +270,10 @@ export function ChatRoom({
       pending.current.set(tmpId, { file, url: preview });
     }
     const mine: Msg = {
-      id: tmpId, text: body, system: false, createdAt: Date.now(), mine: true, pending: true, sticker: null, replyTo: reply ? refOf(reply) : null,
+      id: tmpId, text: body, system: false, deleted: false, createdAt: Date.now(), mine: true, pending: true, sticker: null, replyTo: reply ? refOf(reply) : null,
       media: file ? { type: file.type.startsWith('video/') ? 'video' : 'image', file: '' } : null,
       preview, progress: file ? 0 : undefined,
-      sender: me ?? { id: meId, role: 'student', name: 'Kamu', bio: '', avatar: null, cover: null },
+      sender: tmpSender(),
     };
     stopTyping();
     setMsgs((prev) => order([...prev, mine]));
@@ -248,54 +282,75 @@ export function ChatRoom({
     setAttach(null);
     if (fileInput.current) fileInput.current.value = '';
     if (input.current) input.current.style.height = 'auto';
-    void deliver(tmpId, body, file ?? undefined, undefined, reply?.id);
+    void deliver(tmpId, body, file ?? undefined, undefined, reply?.id, asSecret);
   }
 
   /** Pesan suara dari perekam: tampil dulu di daftar (bisa diputar dari file lokal), diunggah, lalu dikirim. */
   function sendVoice(file: File, dur: number, wave?: string) {
     const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const me = chat.members.find((m) => m.id === meId);
     const reply = replyTo;
     const url = URL.createObjectURL(file);
     pending.current.set(tmpId, { file, url, dur, wave });
     const mine: Msg = {
-      id: tmpId, text: '', system: false, createdAt: Date.now(), mine: true, pending: true, sticker: null, replyTo: reply ? refOf(reply) : null,
+      id: tmpId, text: '', system: false, deleted: false, createdAt: Date.now(), mine: true, pending: true, sticker: null, replyTo: reply ? refOf(reply) : null,
       media: { type: 'audio', file: '', dur, wave }, preview: url, progress: 0,
-      sender: me ?? { id: meId, role: 'student', name: 'Kamu', bio: '', avatar: null, cover: null },
+      sender: tmpSender(),
     };
     setMsgs((prev) => order([...prev, mine]));
     setReplyTo(null);
     setRecording(false);
-    void deliver(tmpId, '', file, undefined, reply?.id);
+    void deliver(tmpId, '', file, undefined, reply?.id, asSecret);
   }
 
   function sendSticker(file: string) {
     const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const me = chat.members.find((m) => m.id === meId);
     const reply = replyTo;
     const mine: Msg = {
-      id: tmpId, text: '', system: false, createdAt: Date.now(), mine: true, pending: true, media: null, sticker: file, replyTo: reply ? refOf(reply) : null,
-      sender: me ?? { id: meId, role: 'student', name: 'Kamu', bio: '', avatar: null, cover: null },
+      id: tmpId, text: '', system: false, deleted: false, createdAt: Date.now(), mine: true, pending: true, media: null, sticker: file, replyTo: reply ? refOf(reply) : null,
+      sender: tmpSender(),
     };
     setMsgs((prev) => order([...prev, mine]));
     setReplyTo(null);
-    void deliver(tmpId, '', undefined, file, reply?.id);
+    void deliver(tmpId, '', undefined, file, reply?.id, asSecret);
   }
 
   function retry(m: Msg) {
     setMsgs((prev) => prev.map((x) => (x.id === m.id ? { ...x, failed: false, pending: true } : x)));
-    void deliver(m.id, m.text, pending.current.get(m.id)?.file, m.sticker ?? undefined, m.replyTo?.id);
+    void deliver(m.id, m.text, pending.current.get(m.id)?.file, m.sticker ?? undefined, m.replyTo?.id, !!m.sender.secret);
+  }
+
+  /** Buang pesan yang gagal terkirim (belum pernah sampai ke server). */
+  function discard(m: Msg) {
+    const held = pending.current.get(m.id);
+    if (held) { URL.revokeObjectURL(held.url); pending.current.delete(m.id); }
+    setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+  }
+
+  /** Hapus pesan: 'all' = untuk semua orang (pesan tetap ada sebagai penanda), 'me' = hilang hanya dari tampilanku. */
+  async function remove(m: Msg, scope: 'me' | 'all') {
+    setMenuFor(null);
+    if (isTemp(m)) return discard(m);
+    if (replyTo?.id === m.id) setReplyTo(null);
+    setMsgs((prev) => (scope === 'me' ? prev.filter((x) => x.id !== m.id) : prev.map((x) => (x.id === m.id ? blank(x) : x))));
+    if (scope === 'all') setReactions((prev) => ({ ...prev, [m.id]: [] }));
+    const res = await fetch(`/api/chats/${chatId}/messages/${m.id}`, {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setMsgs((prev) => order([...prev.filter((x) => x.id !== m.id), m])); // gagal: kembalikan pesannya
+      setNote('Pesan gagal dihapus, coba lagi');
+    }
   }
 
   function startReply(m: Msg) {
-    if (isTemp(m) || m.system) return;
+    if (isTemp(m) || m.system || m.deleted) return;
     setMenuFor(null);
     setReplyTo(m);
     input.current?.focus();
   }
 
   async function react(m: Msg, emoji: string) {
-    if (isTemp(m)) return;
+    if (isTemp(m) || m.deleted) return;
     const before = reactions[m.id] ?? [];
     setReactions((prev) => ({ ...prev, [m.id]: toggled(before, emoji) }));
     const res = await fetch(`/api/chats/${chatId}/messages/${m.id}/react`, {
@@ -350,7 +405,12 @@ export function ChatRoom({
 
   const headerBody = (
     <>
-      {chat.other ? <Avatar user={chat.other} size={40} /> : <GroupAvatar size={40} avatar={chat.avatar} />}
+      {chat.other ? (
+        <span className="relative shrink-0">
+          <Avatar user={chat.other} size={40} />
+          {seen?.online && <span role="img" aria-label="online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-black bg-green-400" />}
+        </span>
+      ) : <GroupAvatar size={40} avatar={chat.avatar} />}
       <div className="min-w-0 text-left leading-tight">
         {chat.other
           ? <UserName user={chat.other} className="text-[17px] font-extrabold" badge={16} />
@@ -416,6 +476,7 @@ export function ChatRoom({
                     tight={groupedWithPrev}
                     reactions={reactions[m.id] ?? []}
                     onRetry={() => retry(m)}
+                    onDiscard={() => discard(m)}
                     onReply={() => startReply(m)}
                     onMenu={() => setMenuFor(m)}
                     onReact={(emoji) => void react(m, emoji)}
@@ -444,6 +505,32 @@ export function ChatRoom({
             <button type="button" onClick={() => setReplyTo(null)} aria-label="Batal membalas" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-white/10">
               <X size={16} />
             </button>
+          </div>
+        )}
+        {isGroup && !recording && (
+          <div className="flex shrink-0 items-center gap-1.5 border-t border-white/10 bg-black/80 px-3 py-1.5 text-[12.5px] backdrop-blur-xl">
+            <VenetianMask size={14} className="mr-0.5 shrink-0 text-white/50" aria-hidden />
+            <button
+              type="button"
+              aria-pressed={!asSecret}
+              onClick={() => { stopTyping(); setSecret(false); }}
+              className={`rounded-full px-2.5 py-1 font-bold transition ${!asSecret ? 'bg-white text-black' : 'text-white/55 hover:bg-white/10'}`}
+            >
+              Nama asli
+            </button>
+            <button
+              type="button"
+              aria-pressed={asSecret}
+              onClick={() => { if (myAlias) { stopTyping(); setSecret(true); } else setIdentityOpen(true); }}
+              className={`min-w-0 max-w-[55%] truncate rounded-full px-2.5 py-1 font-bold transition ${asSecret ? 'bg-white text-black' : 'text-white/55 hover:bg-white/10'}`}
+            >
+              {myAlias ?? 'Buat identitas rahasia'}
+            </button>
+            {myAlias && (
+              <button type="button" onClick={() => setIdentityOpen(true)} className="ml-auto shrink-0 font-semibold text-white/50 hover:text-white hover:underline">
+                Ubah
+              </button>
+            )}
           </div>
         )}
         {recording ? (
@@ -520,11 +607,27 @@ export function ChatRoom({
           onReact={(emoji) => void react(menuFor, emoji)}
           onReply={() => startReply(menuFor)}
           onClose={() => setMenuFor(null)}
+          deleted={menuFor.deleted}
+          canDeleteAll={menuFor.mine && !menuFor.deleted}
+          onDelete={(scope) => void remove(menuFor, scope)}
         />
       )}
 
       {infoOpen && isGroup && (
-        <GroupInfo chat={chat} meId={meId} onClose={() => setInfoOpen(false)} onChanged={() => poll.current()} onLeft={() => router.replace('/chat')} />
+        <GroupInfo chat={chat} meId={meId} onClose={() => setInfoOpen(false)} onChanged={() => poll.current()} onLeft={() => router.replace('/chat')} onIdentity={() => { setInfoOpen(false); setIdentityOpen(true); }} />
+      )}
+
+      {identityOpen && isGroup && (
+        <SecretIdentitySheet
+          chatId={chatId}
+          alias={myAlias}
+          onSaved={(a) => { setChat((c) => ({ ...c, myAlias: a })); setSecret(!!a); if (!a) stopTyping(); }}
+          onClose={() => setIdentityOpen(false)}
+        />
+      )}
+
+      {note && (
+        <p role="status" className="pointer-events-none fixed inset-x-0 bottom-24 z-[120] mx-auto w-fit max-w-[88%] rounded-full bg-white px-4 py-2 text-sm font-bold text-black shadow-lg">{note}</p>
       )}
     </div>
   );
@@ -539,6 +642,7 @@ interface BubbleProps {
   tight: boolean;
   reactions: ReactionView[];
   onRetry: () => void;
+  onDiscard: () => void;
   onReply: () => void;
   onMenu: () => void;
   onReact: (emoji: string) => void;
@@ -562,8 +666,8 @@ function Quote({ r, meId, mine, onJump }: { r: ReplyRef; meId: string; mine: boo
       onClick={() => onJump(r.id)}
       className={`block w-full rounded-xl border-l-4 px-2.5 py-1.5 text-left text-[13px] leading-tight ${mine ? 'border-black/60 bg-black/10' : 'border-white/60 bg-white/10'}`}
     >
-      <span className="block truncate font-bold">{r.senderId === meId ? 'Kamu' : r.senderName}</span>
-      <span className={`block truncate ${mine ? 'text-black/65' : 'text-white/65'}`}>{labelOf({ text: r.text, sticker: r.sticker, media: r.media })}</span>
+      <span className="block truncate font-bold">{r.mine || r.senderId === meId ? 'Kamu' : r.senderName}</span>
+      <span className={`block truncate ${r.deleted ? 'italic ' : ''}${mine ? 'text-black/65' : 'text-white/65'}`}>{labelOf({ text: r.text, sticker: r.sticker, media: r.media, deleted: r.deleted })}</span>
     </button>
   );
 }
@@ -591,7 +695,7 @@ function ReactionChips({ list, mine, onReact }: { list: ReactionView[]; mine: bo
 }
 
 function BubbleBody({
-  m, meId, isGroup, showName, showAvatar, tight, reactions, onRetry, onMenu, onReact, onJump,
+  m, meId, isGroup, showName, showAvatar, tight, reactions, onRetry, onDiscard, onMenu, onReact, onJump,
 }: BubbleProps) {
   const mine = m.mine;
   const voice = m.media?.type === 'audio';
@@ -609,13 +713,38 @@ function BubbleBody({
     if (res?.ok) { setSaved(true); setTimeout(() => setMenu(false), 1200); }
   }
 
+  const secretTag = (
+    m.sender.secret && (showName || (mine && !tight)) && (
+      <span className={`mb-0.5 flex items-center gap-1 text-[12px] font-semibold text-white/50 ${mine ? 'mr-1 justify-end' : 'ml-1'}`}>
+        <VenetianMask size={12} /> {m.sender.name}
+      </span>
+    )
+  );
+
+  if (m.deleted) {
+    return (
+      <div className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${tight ? 'mt-0.5' : 'mt-2.5'}`}>
+        {isGroup && !mine && <div className="w-7 shrink-0">{showAvatar && <Avatar user={m.sender} size={28} />}</div>}
+        <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
+          {secretTag || (showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>)}
+          <div className="flex items-center gap-1.5 rounded-[20px] border border-white/10 px-3.5 py-2 text-[14px] italic text-white/45">
+            <Ban size={14} className="shrink-0" />
+            <span>{mine ? 'Kamu menghapus pesan ini' : 'Pesan ini telah dihapus'}</span>
+            <span className="ml-1 text-[11px] not-italic text-white/35" suppressHydrationWarning>{clock(m.createdAt)}</span>
+          </div>
+        </div>
+        {!mine && hover}
+      </div>
+    );
+  }
+
   if (m.sticker) {
     return (
       <div className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${tight ? 'mt-0.5' : 'mt-2.5'}`}>
         {isGroup && !mine && <div className="w-7 shrink-0">{showAvatar && <Avatar user={m.sender} size={28} />}</div>}
         {mine && hover}
         <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
-          {showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>}
+          {secretTag || (showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>)}
           {m.replyTo && (
             <div className="mb-1 w-44 rounded-2xl bg-white/10 p-1">
               <Quote r={m.replyTo} meId={meId} mine={false} onJump={onJump} />
@@ -637,6 +766,11 @@ function BubbleBody({
               <TriangleAlert size={13} /> Gagal terkirim. Tap untuk coba lagi
             </button>
           )}
+          {m.failed && (
+            <button onClick={onDiscard} className="mt-0.5 flex items-center gap-1 text-[12px] font-semibold text-white/50 hover:underline">
+              <Trash2 size={12} /> Hapus
+            </button>
+          )}
         </div>
         {!mine && hover}
       </div>
@@ -650,7 +784,7 @@ function BubbleBody({
       )}
       {mine && hover}
       <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
-        {showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>}
+        {secretTag || (showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>)}
         <div
           className={`overflow-hidden whitespace-pre-wrap break-words rounded-[20px] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media ? 'w-[min(72vw,320px)] p-1' : 'px-3.5 py-2'} ${
             mine ? 'rounded-br-md bg-white text-black' : 'rounded-bl-md bg-white/10'
@@ -699,6 +833,11 @@ function BubbleBody({
         {m.failed && (
           <button onClick={onRetry} className="mt-1 flex items-center gap-1 text-[12px] font-semibold text-red-400 hover:underline">
             <TriangleAlert size={13} /> Gagal terkirim. Tap untuk coba lagi
+          </button>
+        )}
+        {m.failed && (
+          <button onClick={onDiscard} className="mt-0.5 flex items-center gap-1 text-[12px] font-semibold text-white/50 hover:underline">
+            <Trash2 size={12} /> Hapus
           </button>
         )}
       </div>

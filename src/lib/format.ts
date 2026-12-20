@@ -59,6 +59,12 @@ export function clock(ts: number): string {
 const dayKey = (ts: number) => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ });
 export const sameDay = (a: number, b: number) => dayKey(a) === dayKey(b);
 /** Label pemisah hari di chat: Hari ini, Kemarin, atau tanggal. */
+/** "terakhir dilihat hari ini 10.45" ala WhatsApp. */
+export function lastSeenLabel(ts: number): string {
+  const day = dayLabel(ts).replace(/^(Hari|Kemarin)/, (w) => w.toLowerCase());
+  return `terakhir dilihat ${day} ${clock(ts)}`;
+}
+
 export function dayLabel(ts: number): string {
   if (sameDay(ts, Date.now())) return 'Hari ini';
   if (sameDay(ts, Date.now() - 86_400_000)) return 'Kemarin';

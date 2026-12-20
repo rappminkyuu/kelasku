@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { handleOf } from '@/lib/format';
 import type { PublicUser } from '@/lib/types';
 import type { StudentDetail } from '@/lib/siswa';
-import { Avatar } from './Avatar';
+import { PresenceAvatar, PresenceText } from './PresenceDot';
 import { FollowButton } from './FollowButton';
 import { UserName } from './UserName';
 
@@ -27,10 +27,11 @@ export function FriendList({
       {list.map((u) => (
         <div key={u.id} className="flex items-center gap-3 border-b border-white/10 px-4 py-3 hover:bg-white/5">
           <Link href={u.id === meId ? '/profile' : `/u/${u.id}`} className="flex min-w-0 flex-1 items-start gap-3">
-            <Avatar user={u} size={44} />
+            <PresenceAvatar user={u} size={44} />
             <div className="min-w-0 leading-tight">
               <UserName user={u} className="font-bold" />
               <p className="text-[15px] text-white/50">{handleOf(u)}</p>
+              {u.id !== meId && <PresenceText userId={u.id} className="block text-[13px]" />}
               {details?.[u.id]?.birthDate && (
                 <p className="text-sm text-white/40">{[details[u.id].birthPlace, details[u.id].birthDate].filter(Boolean).join(', ')}</p>
               )}

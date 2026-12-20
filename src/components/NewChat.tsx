@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { handleOf } from '@/lib/format';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
+import { PresenceAvatar } from './PresenceDot';
 import { TabBar } from './TabBar';
 import { UserName } from './UserName';
 
@@ -91,7 +92,7 @@ export function NewChat({ users }: { users: PublicUser[] }) {
             onClick={() => (tab === 'dm' ? create({ kind: 'dm', userId: u.id }) : toggle(u.id))}
             className="flex w-full items-center gap-3 border-b border-white/10 px-4 py-3 text-left transition-colors hover:bg-white/5 disabled:opacity-50"
           >
-            <Avatar user={u} size={44} />
+            <PresenceAvatar user={u} size={44} />
             <div className="min-w-0 flex-1 leading-tight">
               <UserName user={u} className="font-bold" />
               <p className="truncate text-[15px] text-white/50">{handleOf(u)}</p>

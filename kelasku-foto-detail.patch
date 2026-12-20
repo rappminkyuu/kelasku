@@ -1,0 +1,82 @@
+diff --git a/src/components/FilmCard.tsx b/src/components/FilmCard.tsx
+index a6306d5..f8e0824 100644
+--- a/src/components/FilmCard.tsx
++++ b/src/components/FilmCard.tsx
+@@ -92,7 +92,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
+   }
+ 
+   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
+-  const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" lightbox={{ title: film.title || (gallery ? 'Galeri' : 'Poster'), shareUrl: url, canDelete: film.canDelete, onDelete: remove }} />;
++  const poster = <MediaView media={film.poster} className="mt-3 rounded-2xl border border-white/10" openHref={detail ? undefined : url} lightbox={{ title: film.title || (gallery ? 'Galeri' : 'Poster'), shareUrl: url, canDelete: film.canDelete, onDelete: remove }} />;
+   const favBtn = film.canFavorite ? (
+     <button
+       onClick={toggleFav}
+diff --git a/src/components/GalleryGrid.tsx b/src/components/GalleryGrid.tsx
+index 9a1a7b5..54f013b 100644
+--- a/src/components/GalleryGrid.tsx
++++ b/src/components/GalleryGrid.tsx
+@@ -1,17 +1,17 @@
+ 'use client';
+ import { Heart, MessageCircle } from 'lucide-react';
+-import { useRouter } from 'next/navigation';
+-import { confirmBox } from '@/lib/dialog';
+-
++import Link from 'next/link';
+ import type { FilmView } from '@/lib/films';
+-import { ImageLightbox } from './ImageLightbox';
++import { mediaUrl } from '@/lib/media';
+ 
+ const ratioOf = (f: FilmView) => { const { w, h } = f.poster; if (!w || !h) return 1; return Math.min(1.5, Math.max(0.7, w / h)); };
+-function Tile({ film, priority }: { film: FilmView; priority: boolean }) {
+-  const router = useRouter();
+-  async function remove() { if (!(await confirmBox('Hapus foto ini? Komentarnya ikut terhapus.'))) return; const res = await fetch(`/api/films/${film.id}`, { method: 'DELETE' }); if (res.ok) router.refresh(); }
++function Tile({ film }: { film: FilmView; priority: boolean }) {
+   return <div className="group relative mb-1.5 block break-inside-avoid overflow-hidden rounded-xl bg-white/[0.06]" style={{ aspectRatio: String(ratioOf(film)) }}>
+-    <div className="h-full w-full"><ImageLightbox file={film.poster.file} title={film.title || 'Foto galeri'} shareUrl={`/galeri/${film.id}`} canDelete={film.canDelete} onDelete={remove}/></div>
++    {/* Ketuk foto = halaman detail (komentar di bawah). Di sana ketuk lagi untuk pratinjau penuh. */}
++    <Link href={`/galeri/${film.id}`} aria-label={film.title || 'Buka foto'} className="block h-full w-full">
++      {/* eslint-disable-next-line @next/next/no-img-element */}
++      <img src={mediaUrl(film.thumb ?? film.poster.file)} alt={film.title || 'Foto galeri'} loading="lazy" className="h-full w-full object-cover" />
++    </Link>
+     <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2.5 pb-2 pt-10">
+       {film.title && <p className="line-clamp-2 text-[13px] font-bold leading-tight">{film.title}</p>}
+       {(film.favCount > 0 || film.commentCount > 0) && <p className="mt-1 flex items-center gap-3 text-[11px] font-semibold text-white/80">{film.favCount > 0 && <span className="flex items-center gap-1"><Heart size={11} fill="currentColor"/> {film.favCount}</span>}{film.commentCount > 0 && <span className="flex items-center gap-1"><MessageCircle size={11}/> {film.commentCount}</span>}</p>}
+diff --git a/src/components/MediaView.tsx b/src/components/MediaView.tsx
+index 7bb34f1..90c2f0b 100644
+--- a/src/components/MediaView.tsx
++++ b/src/components/MediaView.tsx
+@@ -5,15 +5,19 @@ import { mediaUrl } from '@/lib/media';
+ import type { Media } from '@/lib/types';
+ import { ImageLightbox } from './ImageLightbox';
+ 
+-/** Menampilkan foto/video dengan rasio dan resolusi asli (tidak dipotong). */
++/** Menampilkan foto/video dengan rasio dan resolusi asli (tidak dipotong). `openHref` = foto jadi tautan ke halaman detail. */
+ export function MediaView({
+-  media, src, maxH = '75vh', className = '', lightbox, reelHref,
+-}: { media: Media; src?: string; maxH?: string; className?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }; reelHref?: string }) {
++  media, src, maxH = '75vh', className = '', lightbox, reelHref, openHref,
++}: { media: Media; src?: string; maxH?: string; className?: string; openHref?: string; lightbox?: { title?: string; shareUrl: string; canDelete?: boolean; onDelete?: () => Promise<void> | void; canSticker?: boolean }; reelHref?: string }) {
+   const url = src ?? mediaUrl(media.file);
+   const ratio = media.w && media.h ? { aspectRatio: `${media.w} / ${media.h}` } : undefined;
+   return (
+     <div style={{ maxHeight: maxH, ...ratio }} className={`w-full overflow-hidden bg-black ${className}`}>
+       {media.type === 'image' ? (
++        // Di daftar: ketuk foto = buka halaman detail (komentar di bawahnya). Di halaman detail: ketuk lagi = pratinjau penuh.
++        openHref ? <Link href={openHref} className="block h-full w-full" aria-label="Buka postingan">
++          <img src={url} alt="" loading="lazy" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />
++        </Link> :
+         lightbox ? <ImageLightbox file={media.file} title={lightbox.title} shareUrl={lightbox.shareUrl} canDelete={lightbox.canDelete} onDelete={lightbox.onDelete} canSticker={lightbox.canSticker} /> :
+         <a href={url} target="_blank" rel="noreferrer" className="block h-full w-full" aria-label="Buka ukuran asli">
+           <img src={url} alt="" loading="lazy" style={{ maxHeight: maxH }} className="h-full w-full object-contain" />
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index dc85f5a..e2a979d 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -109,6 +109,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+   const media = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
+         ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove, canSticker: post.canRepost }
+         : { title: post.author.name, shareUrl: `/post/${post.id}`, canSticker: post.canRepost }}
++      openHref={!detail && post.media.type === 'image' ? `/post/${post.id}` : undefined}
+       reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
+   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
+ 

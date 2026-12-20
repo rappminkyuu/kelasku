@@ -23,6 +23,8 @@ export interface PublicUser {
   cover: string | null;
   /** Username unik (huruf kecil), terpisah dari nama tampilan. Null = belum diatur, tampil turunan dari nama. */
   username?: string | null;
+  /** Identitas Rahasia di grup: nama samaran, bukan akun asli. */
+  secret?: boolean;
 }
 export const toPublic = (u: Pick<User, 'id' | 'role' | 'name' | 'bio' | 'avatar' | 'cover'> & { username?: string | null }): PublicUser => ({
   id: u.id, role: u.role, name: u.name, bio: u.bio, avatar: u.avatar, cover: u.cover ?? null, username: u.username ?? null,

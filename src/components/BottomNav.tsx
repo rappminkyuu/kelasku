@@ -16,7 +16,7 @@ export function BottomNav({ me }: { me: PublicUser }) {
     const load = async () => {
       if (document.hidden) return;
       const res = await fetch('/api/chats/unread', { cache: 'no-store' }).catch(() => null);
-      if (res?.ok && !stop) setUnread((await res.json()).count);
+      if (res?.ok && !stop) { const d = await res.json(); setUnread(d.total ?? d.count); } // pesan belum dibaca + aktivitas baru
     };
     load();
     const t = setInterval(load, 6000);

@@ -1,10 +1,19 @@
-import { UserRound } from 'lucide-react';
+import { UserRound, VenetianMask } from 'lucide-react';
 import { mediaUrl } from '@/lib/media';
 
 export function Avatar({
   user, size = 40,
-}: { user: { name: string; avatar: string | null; role?: string }; size?: number }) {
+}: { user: { name: string; avatar: string | null; role?: string; secret?: boolean }; size?: number }) {
   const style = { width: size, height: size, fontSize: size * 0.42 };
+  if (user.secret) {
+    // Identitas Rahasia: topeng dengan warna tetap per nama samaran.
+    const hue = ([...user.name].reduce((a, c) => a + c.charCodeAt(0), 0) * 47) % 360;
+    return (
+      <div style={{ ...style, background: `hsl(${hue} 38% 26%)` }} className="grid shrink-0 place-items-center rounded-full text-white/90">
+        <VenetianMask size={size * 0.56} />
+      </div>
+    );
+  }
   if (user.avatar) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={mediaUrl(user.avatar)} alt="" style={style} className="shrink-0 rounded-full bg-white/10 object-cover" />;

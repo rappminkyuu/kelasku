@@ -1,0 +1,62 @@
+diff --git a/src/app/api/random-picture/tag/route.ts b/src/app/api/random-picture/tag/route.ts
+index 7a88906..d7dedac 100644
+--- a/src/app/api/random-picture/tag/route.ts
++++ b/src/app/api/random-picture/tag/route.ts
+@@ -1,21 +1,20 @@
+-import { bad, needUser, ok } from '@/lib/api';
++import { bad, needAdmin, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { ensureExtras } from '@/lib/extras';
+ 
+ // Tandai banyak foto RANDOM PICTURE sekaligus: { ids: string[], tag: 'funny' | 'aib', value: boolean }.
+-// Siswa hanya bisa mengubah fotonya sendiri; admin bisa semua.
++// Khusus admin.
+ export async function POST(req: Request) {
+-  const me = await needUser();
+-  if (!me) return bad('Belum login', 401);
++  const me = await needAdmin();
++  if (!me) return bad('Hanya admin yang bisa menandai banyak foto sekaligus', 403);
+   const body = await req.json().catch(() => null);
+   const ids = Array.isArray(body?.ids) ? Array.from(new Set((body.ids as unknown[]).filter((x): x is string => typeof x === 'string'))).slice(0, 300) : [];
+   if (!ids.length) return bad('Pilih minimal satu foto');
+   if (body?.tag !== 'funny' && body?.tag !== 'aib') return bad('Tanda tidak dikenal');
+   const value = body.value !== false;
+   await ensureExtras();
+-  const mine = me.role === 'admin' ? sql`` : sql`and author_id = ${me.id}`;
+   const done = body.tag === 'funny'
+-    ? await sql`update posts set funny = ${value} where id in ${sql(ids)} and space = 'random' ${mine} returning id`
+-    : await sql`update posts set aib = ${value} where id in ${sql(ids)} and space = 'random' ${mine} returning id`;
++    ? await sql`update posts set funny = ${value} where id in ${sql(ids)} and space = 'random' returning id`
++    : await sql`update posts set aib = ${value} where id in ${sql(ids)} and space = 'random' returning id`;
+   return ok({ changed: done.length });
+ }
+diff --git a/src/app/random-picture/page.tsx b/src/app/random-picture/page.tsx
+index 34e4ceb..63d2010 100644
+--- a/src/app/random-picture/page.tsx
++++ b/src/app/random-picture/page.tsx
+@@ -33,14 +33,14 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
+   const all = await listRandomPictures(me, 300);
+   // Tab Semua hanya berisi foto tanpa tanda; POTO FUNNY dan POTO AIB punya tab sendiri.
+   const untagged = all.filter((p) => !p.funny && !p.aib);
+-  const posts = tab === 'semua' ? (searchParams.pilih === '1' ? untagged : untagged.slice(0, 100)) : all;
++  const posts = tab === 'semua' ? (searchParams.pilih === '1' && me.role === 'admin' ? untagged : untagged.slice(0, 100)) : all;
+ 
+   const tabLink = (href: string, label: string, active: boolean) => (
+     <Link href={href} className={`flex-1 border-b-2 py-3 text-center text-sm font-bold ${active ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}>{label}</Link>
+   );
+ 
+   const tabHref = tab === 'funny' ? '/random-picture?tab=funny' : tab === 'aib' ? '/random-picture?tab=aib' : '/random-picture';
+-  const bulk = searchParams.pilih === '1' && me.role !== 'guest' && !inAlbum && tab !== 'album';
++  const bulk = searchParams.pilih === '1' && me.role === 'admin' && !inAlbum && tab !== 'album';
+ 
+   let body;
+   if (bulk) {
+@@ -91,7 +91,7 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
+       {tabLink('/random-picture?tab=aib', 'POTO AIB', tab === 'aib')}
+       <Link href="/random-picture?tab=album" aria-label="Album" title="Album" className={`grid w-12 shrink-0 place-items-center border-b-2 ${tab === 'album' ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}><BookOpen size={20} /></Link>
+     </div>
+-    {!bulk && me.role !== 'guest' && tab !== 'album' && !inAlbum && (
++    {!bulk && me.role === 'admin' && tab !== 'album' && !inAlbum && (
+       <div className="flex justify-end border-b border-white/10 px-3 py-2">
+         <Link href={`${tabHref}${tabHref.includes('?') ? '&' : '?'}pilih=1`} className="flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-1.5 text-[13px] font-bold text-white/80 transition hover:bg-white/10"><CheckSquare size={15} /> Pilih banyak</Link>
+       </div>

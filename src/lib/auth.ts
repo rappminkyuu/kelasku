@@ -80,3 +80,5 @@ export async function requireMe(next?: string): Promise<PublicUser> {
   if (!me) redirect(next ? `/login?next=${encodeURIComponent(next)}` : '/login');
   return me;
 }
+/** Rahasia server (untuk HMAC turunan, mis. id samaran Identitas Rahasia). */
+export const appSecret = secret;
