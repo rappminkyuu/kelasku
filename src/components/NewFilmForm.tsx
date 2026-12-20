@@ -3,6 +3,7 @@ import { ImagePlus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { uploadMedia } from '@/lib/media';
+import { CastPicker } from './CastPicker';
 
 const MAX_TITLE = 80;
 const MAX_DESC = 500;
@@ -13,6 +14,7 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
   const input = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
+  const [cast, setCast] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +38,7 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
       const res = await fetch('/api/films', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, description: desc, poster, kind }),
+        body: JSON.stringify({ title, description: desc, poster, kind, cast: gallery ? [] : cast }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? 'Gagal menyimpan');
@@ -105,6 +107,13 @@ export function NewFilmForm({ kind = 'film' }: { kind?: 'film' | 'galeri' }) {
           className="input resize-none"
         />
       </label>
+
+      {!gallery && (
+        <div>
+          <p className="mb-2 text-sm font-semibold text-white/60">Pemeran (opsional) <span className="font-normal text-white/40">{cast.length ? `${cast.length} dipilih` : ''}</span></p>
+          <CastPicker value={cast} onChange={setCast} disabled={busy} />
+        </div>
+      )}
 
       {progress !== null && (
         <div aria-label="Progres unggahan">

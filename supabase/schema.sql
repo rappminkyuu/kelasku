@@ -136,6 +136,14 @@ create table if not exists film_favorites (
   primary key (film_id, user_id)
 );
 create index if not exists film_favorites_user_idx on film_favorites (user_id, created_at desc);
+-- Pemeran film (siswa terdaftar)
+create table if not exists film_cast (
+  film_id text not null references films(id) on delete cascade,
+  user_id text not null references users(id) on delete cascade,
+  created_at bigint not null,
+  primary key (film_id, user_id)
+);
+create index if not exists film_cast_user_idx on film_cast (user_id);
 create table if not exists film_comments (
   id text primary key,
   film_id text not null references films(id) on delete cascade,

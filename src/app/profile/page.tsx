@@ -4,7 +4,7 @@ import { LogoutButton } from '@/components/LogoutButton';
 import { ProfileHeader } from '@/components/ProfileHeader';
 import { ProfileTabs } from '@/components/ProfileTabs';
 import { requireMe } from '@/lib/auth';
-import { listFavoriteFilms } from '@/lib/films';
+import { listActedFilms, listFavoriteFilms } from '@/lib/films';
 import { listPosts, listReposts } from '@/lib/queries';
 import { getDetail, formatBirth } from '@/lib/siswa';
 import { profileStats } from '@/lib/social';
@@ -26,7 +26,7 @@ export default async function ProfilePage() {
     );
   }
 
-  const [posts, reposts, films, stats, detail] = await Promise.all([listPosts(me, me.id), listReposts(me, me.id), listFavoriteFilms(me, me.id), profileStats(me.id, me.id), getDetail(me.id)]);
+  const [posts, reposts, films, acted, stats, detail] = await Promise.all([listPosts(me, me.id), listReposts(me, me.id), listFavoriteFilms(me, me.id), listActedFilms(me, me.id), profileStats(me.id, me.id), getDetail(me.id)]);
   return (
     <>
       <Header title="Profil" />
@@ -36,6 +36,7 @@ export default async function ProfilePage() {
         posts={posts}
         reposts={reposts}
         films={films}
+        acted={acted}
         own
       />
     </>

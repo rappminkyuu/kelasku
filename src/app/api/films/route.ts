@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { bad, needUser, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
+import { setCast } from '@/lib/filmCast';
 import { MAX_FILM_DESC, MAX_FILM_TITLE } from '@/lib/films';
 import { checkMedia, removeUpload } from '@/lib/files';
 import type { Media } from '@/lib/types';
@@ -48,5 +49,6 @@ export async function POST(req: Request) {
     await removeUpload(poster.file);
     throw e;
   }
+  if (kind === 'film' && Array.isArray(body.cast)) await setCast(id, body.cast).catch(() => {}); // pemeran opsional
   return ok({ id });
 }

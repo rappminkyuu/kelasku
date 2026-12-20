@@ -1,4 +1,5 @@
 import { sql } from './db';
+import { castOf, ensureFilmCast } from './filmCast';
 import { GONE, rowUser, userCols } from './queries';
 import type { Media, PublicUser } from './types';
 
@@ -26,6 +27,8 @@ export interface FilmView {
   /** Hanya siswa/admin yang bisa menjadikan film favorit. */
   canFavorite: boolean;
   canDelete: boolean;
+  /** Siswa yang memerankan film ini (dipilih dari siswa terdaftar). */
+  cast: PublicUser[];
 }
 export interface FilmCommentView {
   id: string;
@@ -38,7 +41,8 @@ export interface FilmCommentView {
 
 const SOMEONE: PublicUser = { id: 'guest', role: 'guest', name: 'Someone', bio: '', avatar: null, cover: null };
 
-async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string; kind?: FilmKind }): Promise<FilmView[]> {
+async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string; actedBy?: string; kind?: FilmKind }): Promise<FilmView[]> {
+  if (o.actedBy) await ensureFilmCast();
   const rows = await sql<Row[]>`
     select f.id, f.kind, f.title, f.description, f.author_id, f.poster_file, f.poster_w, f.poster_h, f.poster_thumb, f.created_at, ${userCols()},
       (select count(*) from film_favorites x where x.film_id = f.id)::int as fav_count,
@@ -47,9 +51,11 @@ async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string
     from films f
     left join users u on u.id = f.author_id
     ${o.favoriteOf ? sql`join film_favorites mine on mine.film_id = f.id and mine.user_id = ${o.favoriteOf}` : sql``}
+    ${o.actedBy ? sql`join film_cast played on played.film_id = f.id and played.user_id = ${o.actedBy}` : sql``}
     where true ${o.id ? sql`and f.id = ${o.id}` : sql``} ${o.kind ? sql`and f.kind = ${o.kind}` : sql``}
     order by ${o.favoriteOf ? sql`mine.created_at` : sql`f.created_at`} desc
     limit 200`;
+  const cast = await castOf(rows.map((r) => r.id as string));
   return rows.map((r): FilmView => ({
     id: r.id,
     kind: r.kind,
@@ -64,12 +70,16 @@ async function selectFilms(me: PublicUser, o: { id?: string; favoriteOf?: string
     commentCount: r.commentCount,
     canFavorite: me.role !== 'guest',
     canDelete: me.role === 'admin' || r.authorId === me.id,
+    cast: cast.get(r.id) ?? [],
   }));
 }
 
 export const listFilms = (me: PublicUser, kind: FilmKind = 'film') => selectFilms(me, { kind });
 /** Film yang dijadikan favorit (diposting ulang) oleh satu pengguna, terbaru dulu. */
 export const listFavoriteFilms = (me: PublicUser, userId: string) => selectFilms(me, { favoriteOf: userId });
+
+/** Film yang diperankan satu siswa, terbaru dulu. */
+export const listActedFilms = (me: PublicUser, userId: string) => selectFilms(me, { actedBy: userId, kind: 'film' });
 
 export async function getFilm(me: PublicUser, id: string) {
   const [film] = await selectFilms(me, { id });

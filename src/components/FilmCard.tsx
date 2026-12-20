@@ -8,6 +8,7 @@ import type { FilmView } from '@/lib/films';
 import { fullDate, timeAgo } from '@/lib/format';
 import { mediaUrl } from '@/lib/media';
 import { EditFilmDialog } from './EditFilmDialog';
+import { FilmCast } from './FilmCast';
 import { MediaView } from './MediaView';
 import { MoreMenu } from './MoreMenu';
 
@@ -129,6 +130,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
 
         {film.title && <h2 className={`${titleClass} mt-3 ${gallery ? 'text-2xl' : 'text-[44px]'}`}>{film.title}</h2>}
         {film.description && <p className="mt-2 whitespace-pre-wrap break-words text-[17px] leading-snug">{film.description}</p>}
+        <FilmCast cast={film.cast} />
         {poster}
         <p className="mt-3 text-[15px] text-white/50" suppressHydrationWarning>{fullDate(film.createdAt)}</p>
 
@@ -160,6 +162,7 @@ export function FilmPost({ film, detail = false }: { film: FilmView; detail?: bo
           {film.title && <h3 className={`${titleClass} mt-0.5 ${gallery ? 'text-lg' : 'text-[30px]'}`}>{film.title}</h3>}
           {film.description && <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[15px] leading-[1.45]">{film.description}</p>}
         </Link>
+        <FilmCast cast={film.cast} />
         {poster}
 
         <div className="-ml-2 mt-1 flex max-w-sm justify-between">

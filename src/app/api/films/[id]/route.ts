@@ -1,6 +1,7 @@
 import { bad, ok } from '@/lib/api';
 import { getMe } from '@/lib/auth';
 import { sql } from '@/lib/db';
+import { setCast } from '@/lib/filmCast';
 import { MAX_FILM_DESC, MAX_FILM_TITLE } from '@/lib/films';
 import { removeUpload } from '@/lib/files';
 
@@ -20,6 +21,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (!title && f.kind === 'film') return bad('Judul wajib diisi');
 
   await sql`update films set title = ${title}, description = ${description} where id = ${params.id}`;
+  if (f.kind === 'film' && Array.isArray(body.cast)) await setCast(params.id, body.cast);
   return ok({ title, description });
 }
 
