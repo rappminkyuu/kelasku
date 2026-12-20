@@ -12,6 +12,17 @@ export function timeAgo(ts: number): string {
   return new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ });
 }
 
+/** Sisa waktu untuk postingan sementara: "23 j lagi", "45 mnt lagi", "sebentar lagi". */
+export function timeLeft(ts: number): string {
+  const s = Math.max(0, Math.floor((ts - Date.now()) / 1000));
+  if (s < 60) return 'sebentar lagi';
+  const m = Math.ceil(s / 60);
+  if (m < 60) return `${m} mnt lagi`;
+  const h = Math.ceil(m / 60);
+  if (h < 24) return `${h} j lagi`;
+  return `${Math.ceil(h / 24)} h lagi`;
+}
+
 /** "10.45 · 16 Des 2026" seperti di halaman detail tweet. */
 export function fullDate(ts: number): string {
   const d = new Date(ts);

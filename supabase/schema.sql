@@ -309,3 +309,9 @@ alter table users add column if not exists nisn text;
 
 -- Tongkrongan cowo/cewe: grup tetap, anggotanya otomatis dari users.gender. Aplikasi juga menambahkannya otomatis.
 alter table chats add column if not exists hangout text;
+
+-- RANDOM PICTURE: pengelompokan album & foto sementara (otomatis hilang). Aplikasi juga menambahkannya otomatis.
+alter table posts add column if not exists album text;
+alter table posts add column if not exists expires_at bigint;
+create index if not exists posts_album_idx on posts (album) where album is not null;
+create index if not exists posts_expires_idx on posts (expires_at) where expires_at is not null;

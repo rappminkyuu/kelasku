@@ -15,6 +15,8 @@ export interface PollView {
 export interface PostView {
   id: string;
   space: 'feed' | 'random';
+  album: string | null;
+  expiresAt: number | null;
   text: string;
   media: Media | null;
   poll: PollView | null;
@@ -94,17 +96,21 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
 
 async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
   if (o.ids && !o.ids.length) return [];
-  // Migrasi ringan agar fitur RANDOM PICTURE bisa dipakai pada database lama.
-  await sql`alter table posts add column if not exists space text not null default 'feed'`;
+  // Migrasi ringan agar fitur RANDOM PICTURE (album & otomatis hilang) bisa dipakai pada database lama.
+  await sql`alter table posts
+    add column if not exists space text not null default 'feed',
+    add column if not exists album text,
+    add column if not exists expires_at bigint`;
+  const now = Date.now();
   const rows = await sql<Row[]>`
-    select p.id, p.space, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+    select p.id, p.space, p.album, p.expires_at, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
       (select count(*) from comments x where x.post_id = p.id)::int as comment_count,
       (select count(*) from reposts x where x.post_id = p.id)::int as repost_count,
       exists(select 1 from reposts x where x.post_id = p.id and x.user_id = ${me.id}) as reposted
     from posts p left join users u on u.id = p.author_id
-    where true
+    where (p.expires_at is null or p.expires_at > ${now})
       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
       ${o.id ? sql`and p.id = ${o.id}` : sql``}
       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
@@ -115,6 +121,8 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
   return rows.map((r): PostView => ({
     id: r.id,
     space: r.space === 'random' ? 'random' : 'feed',
+    album: r.album ?? null,
+    expiresAt: r.expiresAt ?? null,
     text: r.text,
     media: rowMedia(r),
     poll: polls.get(r.id) ?? null,

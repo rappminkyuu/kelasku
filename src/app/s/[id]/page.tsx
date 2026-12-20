@@ -11,10 +11,14 @@ interface Shared { id: string; space: string; text: string; mediaType: string | 
 
 const load = cache(async (id: string): Promise<Shared | null> => {
   try {
-    await sql`alter table posts add column if not exists space text not null default 'feed'`;
+    await sql`alter table posts
+      add column if not exists space text not null default 'feed',
+      add column if not exists album text,
+      add column if not exists expires_at bigint`;
     const [p] = await sql<Shared[]>`
       select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name
-      from posts p left join users u on u.id = p.author_id where p.id = ${id}`;
+      from posts p left join users u on u.id = p.author_id
+      where p.id = ${id} and (p.expires_at is null or p.expires_at > ${Date.now()})`;
     if (p) return p;
     // Bukan postingan: coba Film / Galeri (fotonya = poster).
     const [f] = await sql<{ id: string; kind: string; title: string; description: string; posterFile: string; posterW: number | null; posterH: number | null; name: string | null }[]>`

@@ -1,10 +1,10 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, Heart, MessageCircle, Share } from 'lucide-react';
+import { Check, Clock, Heart, MessageCircle, Share } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { fullDate, handleOf, timeAgo } from '@/lib/format';
+import { fullDate, handleOf, timeAgo, timeLeft } from '@/lib/format';
 import type { PostView } from '@/lib/queries';
 import { Avatar } from './Avatar';
 import { MediaView } from './MediaView';
@@ -95,7 +95,14 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
         {post.text && <p className="mt-3 whitespace-pre-wrap break-words text-xl leading-snug"><RichText text={post.text} /></p>}
         {media}
         {poll}
-        <p className="mt-3 text-[15px] text-white/50">{fullDate(post.createdAt)}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[15px] text-white/50">
+          <span>{fullDate(post.createdAt)}</span>
+          {post.expiresAt && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs text-white/75" suppressHydrationWarning>
+              <Clock size={12} /> Hilang {timeLeft(post.expiresAt)}
+            </span>
+          )}
+        </div>
 
         <div className="mt-3 flex gap-5 border-t border-white/10 py-3 text-[15px] text-white/50">
           <span><b className="text-white">{post.commentCount}</b> Balasan</span>
@@ -129,6 +136,11 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
           {post.canDelete && <MoreMenu onDelete={remove} label="Hapus postingan" />}
         </div>
 
+        {post.expiresAt && (
+          <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/75" suppressHydrationWarning>
+            <Clock size={11} /> Hilang {timeLeft(post.expiresAt)}
+          </p>
+        )}
         {post.text && (
           <Link href={`/post/${post.id}`} className="block whitespace-pre-wrap break-words text-[15px] leading-[1.45]">
             <RichText text={post.text} />

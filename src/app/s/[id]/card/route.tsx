@@ -10,8 +10,12 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   let video = false;
   let random = false;
   try {
+    await sql`alter table posts
+      add column if not exists space text not null default 'feed',
+      add column if not exists expires_at bigint`;
     const [p] = await sql<{ text: string; mediaType: string | null; space: string; name: string | null }[]>`
-      select p.text, p.media_type, p.space, u.name from posts p left join users u on u.id = p.author_id where p.id = ${params.id}`;
+      select p.text, p.media_type, p.space, u.name from posts p left join users u on u.id = p.author_id
+      where p.id = ${params.id} and (p.expires_at is null or p.expires_at > ${Date.now()})`;
     if (p) {
       random = p.space === 'random';
       name = random ? 'RANDOM PICTURE' : p.name ?? 'KelasKu';

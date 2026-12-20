@@ -6,7 +6,7 @@ import type { Media } from '@/lib/types';
 
 const HOURS = [1, 6, 24, 72, 168];
 
-// Buat postingan: { text, media?: { file, w, h }, poll?: { options: string[], hours } }
+// Buat postingan: { text, media?: { file, w, h }, poll?: { options: string[], hours }, space?, album?, expiresHours? }
 // Media sudah diunggah klien langsung ke R2 lewat /api/upload.
 export async function POST(req: Request) {
   const me = await needUser();
@@ -15,8 +15,16 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return bad('Permintaan tidak valid');
   const space = body.space === 'random' ? 'random' : 'feed';
-  await sql`alter table posts add column if not exists space text not null default 'feed'`;
+  await sql`alter table posts
+    add column if not exists space text not null default 'feed',
+    add column if not exists album text,
+    add column if not exists expires_at bigint`;
   const text = String(body.text ?? '').trim().slice(0, 500);
+  const album = space === 'random' && typeof body.album === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(body.album)
+    ? body.album
+    : null;
+  const rawHours = Number(body.expiresHours);
+  const expiresHours = space === 'random' && HOURS.includes(rawHours) ? rawHours : null;
 
   let media: Media | null = null;
   try {
@@ -42,11 +50,12 @@ export async function POST(req: Request) {
 
   const id = randomUUID();
   const now = Date.now();
+  const expiresAt = expiresHours ? now + expiresHours * 3600_000 : null;
   try {
     await sql.begin(async (tx) => {
       await tx`
-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space)
-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space})`;
+        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at)
+        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt})`;
       if (options.length) {
         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;
