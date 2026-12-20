@@ -24,6 +24,7 @@ export async function POST(req: Request) {
   const album = space === 'random' && typeof body.album === 'string' && /^[\w-]{8,40}$/.test(body.album)
     ? body.album
     : null;
+  const funny = space === 'random' && body.funny === true;
   const rawHours = Number(body.expiresHours);
   const expiresHours = space === 'random' && HOURS.includes(rawHours) ? rawHours : null;
 
@@ -56,8 +57,8 @@ export async function POST(req: Request) {
   try {
     await sql.begin(async (tx) => {
       await tx`
-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at)
-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt})`;
+        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny)
+        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny})`;
       if (options.length) {
         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;

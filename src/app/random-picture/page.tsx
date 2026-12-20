@@ -1,4 +1,4 @@
-import { Camera, ChevronLeft } from 'lucide-react';
+import { Camera, ChevronLeft, Laugh } from 'lucide-react';
 import Link from 'next/link';
 import { Header } from '@/components/Header';
 import { PostCard } from '@/components/PostCard';
@@ -28,8 +28,8 @@ function groupAlbums(posts: PostView[]) {
 export default async function RandomPicturePage({ searchParams }: { searchParams: { tab?: string; album?: string } }) {
   const me = await requireMe('/random-picture');
   const inAlbum = typeof searchParams.album === 'string' && /^[\w-]+$/.test(searchParams.album) ? searchParams.album : null;
-  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : 'semua';
-  const posts = await listRandomPictures(me, tab === 'album' ? 300 : 100);
+  const tab = searchParams.tab === 'album' || inAlbum ? 'album' : searchParams.tab === 'funny' ? 'funny' : 'semua';
+  const posts = await listRandomPictures(me, tab === 'semua' ? 100 : 300);
 
   const tabLink = (href: string, label: string, active: boolean) => (
     <Link href={href} className={`flex-1 border-b-2 py-3 text-center text-sm font-bold ${active ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}>{label}</Link>
@@ -58,6 +58,11 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
         ))}
       </div>
     ) : empty;
+  } else if (tab === 'funny') {
+    const funny = posts.filter((p) => p.funny);
+    body = funny.length ? funny.map((p) => <PostCard key={p.id} post={p} />) : (
+      <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Laugh size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO FUNNY.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO FUNNY" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
+    );
   } else {
     body = posts.length ? posts.map((p) => <PostCard key={p.id} post={p} />) : empty;
   }
@@ -68,6 +73,7 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
     <div className="flex border-b border-white/10">
       {tabLink('/random-picture', 'Semua', tab === 'semua')}
       {tabLink('/random-picture?tab=album', 'Album', tab === 'album')}
+      {tabLink('/random-picture?tab=funny', 'POTO FUNNY', tab === 'funny')}
     </div>
     {body}
   </>;

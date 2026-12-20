@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, Eye, EyeOff, Flag, Heart, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
+import { Check, Eye, EyeOff, Flag, Heart, Laugh, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -72,16 +72,23 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
     if (res.ok) router.refresh();
   }
 
+  async function toggleFunny() {
+    const res = await fetch(`/api/posts/${post.id}/funny`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ funny: !post.funny }) });
+    if (res.ok) router.refresh();
+  }
+
   const extra: MenuExtra[] = [];
+  if (isRandomPicture && post.canDelete) extra.push({ label: post.funny ? 'Lepas dari POTO FUNNY' : 'Tandai POTO FUNNY', icon: <Laugh size={17} />, onClick: toggleFunny });
   if (post.canPrivate) extra.push({ label: post.isPrivate ? 'Jadikan publik' : 'Jadikan privat', icon: post.isPrivate ? <Unlock size={17} /> : <Lock size={17} />, onClick: togglePrivate });
   if (isRandomPicture && post.canModerate) extra.push({ label: post.hidden ? 'Tampilkan lagi' : 'Sembunyikan', icon: post.hidden ? <Eye size={17} /> : <EyeOff size={17} />, onClick: toggleHide });
   if (isRandomPicture && post.canReport) extra.push({ label: 'Laporkan foto', icon: <Flag size={17} />, onClick: report });
   const showMenu = post.canDelete || extra.length > 0;
   const menu = showMenu && <MoreMenu onDelete={post.canDelete ? remove : undefined} label="Hapus postingan" extra={extra} />;
 
-  const notes = (post.isPrivate || (isRandomPicture && (post.expiresAt || post.hidden || post.reportCount > 0 || notice))) && (
+  const notes = (post.isPrivate || (isRandomPicture && (post.funny || post.expiresAt || post.hidden || post.reportCount > 0 || notice))) && (
     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
       {notice && <span className="text-white/70">{notice}</span>}
+      {isRandomPicture && post.funny && <span className="flex items-center gap-1 font-bold text-amber-300"><Laugh size={13} /> POTO FUNNY</span>}
       {post.expiresAt && <span className="flex items-center gap-1 text-white/50" suppressHydrationWarning><Timer size={13} /> Hilang {timeLeft(post.expiresAt)}</span>}
       {post.isPrivate && <span className="flex items-center gap-1 text-white/60"><Lock size={13} /> Privat: hanya kamu yang melihat ini. Like tetap dihitung di profilmu.</span>}
       {post.hidden && <span className="flex items-center gap-1 text-amber-400"><EyeOff size={13} /> Disembunyikan (hanya admin yang melihat ini)</span>}
