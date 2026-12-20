@@ -69,7 +69,7 @@ export function CommentItem({ c, lineTop = false, lineBottom = false, standalone
   const body = c.sticker ? <StickerImage file={c.sticker} /> : <RichText text={c.text} />;
 
   return (
-    <article className={`flex gap-3 px-4 transition-colors hover:bg-white/[0.02] ${standalone ? 'border-b border-white/10' : ''}`}>
+    <article id={`c-${c.id}`} className={`flex scroll-mt-16 gap-3 px-4 transition-colors hover:bg-white/[0.02] target:bg-white/[0.08] ${standalone ? 'border-b border-white/10' : ''}`}>
       <div className="flex flex-col items-center">
         {lineTop ? <span className="h-3 w-0.5 rounded bg-white/20" /> : <span className="h-3" />}
         {href ? <Link href={href} aria-label={`Profil ${c.author.name}`}>{avatar}</Link> : avatar}

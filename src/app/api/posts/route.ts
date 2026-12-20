@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { bad, needUser, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
+import { ensureExtras } from '@/lib/extras';
 import { checkMedia, removeUpload } from '@/lib/files';
 import type { Media } from '@/lib/types';
 
@@ -15,12 +16,10 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return bad('Permintaan tidak valid');
   const space = body.space === 'random' ? 'random' : 'feed';
-  await sql`alter table posts
-    add column if not exists space text not null default 'feed',
-    add column if not exists album text,
-    add column if not exists expires_at bigint`;
+  await ensureExtras();
   const text = String(body.text ?? '').trim().slice(0, 500);
-  const album = space === 'random' && typeof body.album === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(body.album)
+  // Khusus RANDOM PICTURE: album (unggahan banyak sekaligus) dan foto yang hilang setelah 24 jam.
+  const album = space === 'random' && typeof body.album === 'string' && /^[\w-]{8,40}$/.test(body.album)
     ? body.album
     : null;
   const rawHours = Number(body.expiresHours);

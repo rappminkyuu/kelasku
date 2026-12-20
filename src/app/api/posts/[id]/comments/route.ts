@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { bad, ok } from '@/lib/api';
+import { recordCommentActivity } from '@/lib/activity';
 import { cleanSticker } from '@/lib/stickers';
 import { getMe } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -26,9 +27,13 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     const [parent] = await sql`select 1 from comments where id = ${parentId} and post_id = ${params.id}`;
     if (!parent) return bad('Balasan yang dituju sudah dihapus', 404);
   }
+  const commentId = randomUUID();
   await sql`
     insert into comments (id, post_id, parent_id, author_id, guest, text, sticker, created_at)
-    values (${randomUUID()}, ${params.id}, ${parentId}, ${me.id}, ${me.role === 'guest'}, ${text}, ${sticker}, ${Date.now()})`;
-  await pushReply(me, params.id, parentId, text || 'Stiker');
+    values (${commentId}, ${params.id}, ${parentId}, ${me.id}, ${me.role === 'guest'}, ${text}, ${sticker}, ${Date.now()})`;
+  await Promise.all([
+    pushReply(me, params.id, parentId, text || 'Stiker'),
+    recordCommentActivity(me, params.id, commentId, parentId, text || 'Stiker'),
+  ]);
   return ok();
 }

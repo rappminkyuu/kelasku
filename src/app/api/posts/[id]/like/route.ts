@@ -1,4 +1,5 @@
 import { bad, ok } from '@/lib/api';
+import { recordLikeActivity, removeLikeActivity } from '@/lib/activity';
 import { getMe } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { pushLike } from '@/lib/push';
@@ -12,7 +13,9 @@ export async function POST(_: Request, { params }: { params: { id: string } }) {
   const del = await sql`delete from post_likes where post_id = ${params.id} and user_id = ${me.id} returning 1`;
   if (!del.length) {
     await sql`insert into post_likes (post_id, user_id) values (${params.id}, ${me.id}) on conflict do nothing`;
-    await pushLike(me, 'post', params.id);
+    await Promise.all([pushLike(me, 'post', params.id), recordLikeActivity(me, params.id)]);
+  } else {
+    await removeLikeActivity(me, params.id);
   }
   const [c] = await sql`select count(*)::int as n from post_likes where post_id = ${params.id}`;
   return ok({ liked: !del.length, count: c.n });

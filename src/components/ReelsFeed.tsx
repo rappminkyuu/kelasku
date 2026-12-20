@@ -156,6 +156,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
         setCopied(true);
         setTimeout(() => setCopied(false), 1600);
       }
+      void fetch(`/api/posts/${post.id}/share`, { method: 'POST' }).catch(() => {});
     } catch { /* dibatalkan */ }
   }
 
@@ -256,8 +257,8 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
   );
 }
 
-export function ReelsFeed({ me, reels, following, startId }: {
-  me: PublicUser; reels: PostView[]; following: string[]; startId?: string;
+export function ReelsFeed({ me, reels, following, startId, startCommentId }: {
+  me: PublicUser; reels: PostView[]; following: string[]; startId?: string; startCommentId?: string;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const startIndex = Math.max(0, reels.findIndex((r) => r.id === startId));
@@ -265,10 +266,11 @@ export function ReelsFeed({ me, reels, following, startId }: {
   // Suara langsung menyala; pengguna yang mematikannya.
   const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const [sheet, setSheet] = useState<PostView | null>(null);
+  const [sheet, setSheet] = useState<PostView | null>(() => (startCommentId && startId ? reels.find((r) => r.id === startId) ?? null : null));
+  const [highlightComment, setHighlightComment] = useState<string | undefined>(startCommentId);
   const [bumps, setBumps] = useState<Record<string, number>>({});
   const followSet = new Set(following);
-  const closeSheet = useCallback(() => setSheet(null), []);
+  const closeSheet = useCallback(() => { setSheet(null); setHighlightComment(undefined); }, []);
   const onBlocked = useCallback(() => { setMuted(true); setBlocked(true); }, []);
 
   // Kalau browser memblokir suara otomatis, nyalakan suara pada sentuhan pertama.
@@ -340,6 +342,7 @@ export function ReelsFeed({ me, reels, following, startId }: {
         <ReelComments
           post={sheet}
           me={me}
+          highlightId={highlightComment}
           onClose={closeSheet}
           onAdded={(d = 1) => setBumps((b) => ({ ...b, [sheet.id]: (b[sheet.id] ?? 0) + d }))}
         />

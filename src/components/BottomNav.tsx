@@ -39,7 +39,10 @@ export function BottomNav({ me }: { me: PublicUser }) {
   return (
     <>
     {showFab && (
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),14px)+84px)] z-40 mx-auto max-w-xl">
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),14px)+84px)] z-40 mx-auto max-w-xl transform-gpu will-change-transform"
+        style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
+      >
         <Link
           href="/compose"
           aria-label="Buat postingan"
@@ -52,7 +55,8 @@ export function BottomNav({ me }: { me: PublicUser }) {
     )}
     <nav
       aria-label="Navigasi utama"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(env(safe-area-inset-bottom),14px)]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex transform-gpu justify-center px-4 pb-[max(env(safe-area-inset-bottom),14px)] will-change-transform"
+      style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
     >
       <div className="glass-nav pointer-events-auto w-full max-w-md rounded-full p-1.5">
         <div className="relative flex">

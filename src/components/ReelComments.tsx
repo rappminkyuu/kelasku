@@ -11,7 +11,7 @@ import { RichText } from './RichText';
 import { StickerImage, StickerPick } from './Stickers';
 import { UserName } from './UserName';
 
-function Row({ c, onReply, onDelete, isReply = false }: { c: CommentView; onReply: (comment: CommentView) => void; onDelete: (comment: CommentView) => void; isReply?: boolean }) {
+function Row({ c, onReply, onDelete, isReply = false, highlighted = false }: { c: CommentView; onReply: (comment: CommentView) => void; onDelete: (comment: CommentView) => void; isReply?: boolean; highlighted?: boolean }) {
   const [liked, setLiked] = useState(c.liked);
   const [n, setN] = useState(c.likeCount);
 
@@ -31,7 +31,7 @@ function Row({ c, onReply, onDelete, isReply = false }: { c: CommentView; onRepl
   }
 
   return (
-    <div className={`flex gap-3 py-2.5 ${isReply ? 'pl-3 pr-4' : 'px-4'}`}>
+    <div id={`rc-${c.id}`} className={`flex gap-3 py-2.5 transition-colors ${isReply ? 'pl-3 pr-4' : 'px-4'} ${highlighted ? 'bg-white/10' : ''}`}>
       <Avatar user={c.author} size={isReply ? 28 : 34} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 text-[13px]">
@@ -63,8 +63,8 @@ function Row({ c, onReply, onDelete, isReply = false }: { c: CommentView; onRepl
 }
 
 /** Panel komentar dari bawah, seperti di Reels Instagram. */
-export function ReelComments({ post, me, onClose, onAdded }: {
-  post: PostView; me: PublicUser; onClose: () => void; onAdded: (delta?: number) => void;
+export function ReelComments({ post, me, onClose, onAdded, highlightId }: {
+  post: PostView; me: PublicUser; onClose: () => void; onAdded: (delta?: number) => void; highlightId?: string;
 }) {
   const [list, setList] = useState<CommentView[] | null>(null);
   const [text, setText] = useState('');
@@ -91,7 +91,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
       <div className={depth === 0 ? 'ml-[34px] border-l-2 border-white/15 pl-2' : depth === 1 ? 'ml-[18px] border-l-2 border-white/10 pl-2' : ''}>
         {items.map((r) => (
           <div key={r.id}>
-            <Row c={r} onReply={onReply} onDelete={remove} isReply />
+            <Row c={r} onReply={onReply} onDelete={remove} isReply highlighted={r.id === highlightId} />
             {renderReplies(r.id, depth + 1, onReply)}
           </div>
         ))}
@@ -127,6 +127,12 @@ export function ReelComments({ post, me, onClose, onAdded }: {
   }, [post.id]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!highlightId || !list?.length) return;
+    requestAnimationFrame(() => {
+      document.getElementById(`rc-${highlightId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, [highlightId, list]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', key);
@@ -174,7 +180,7 @@ export function ReelComments({ post, me, onClose, onAdded }: {
           {list?.length === 0 && <p className="px-6 py-10 text-center text-sm text-white/50">Belum ada komentar. Jadilah yang pertama.</p>}
           {roots.map((root) => (
             <section key={root.id} className="border-b border-white/[0.06] pb-1">
-              <Row c={root} onReply={startReply} onDelete={remove} />
+              <Row c={root} onReply={startReply} onDelete={remove} highlighted={root.id === highlightId} />
               {renderReplies(root.id, 0, startReply)}
             </section>
           ))}

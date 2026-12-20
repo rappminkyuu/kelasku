@@ -1,4 +1,6 @@
 import { ensureSeed, sql } from './db';
+import { ensureExtras } from './extras';
+import type { ReactionCount } from './reactions';
 import { toPublic, type Media, type PublicUser } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -29,6 +31,14 @@ export interface PostView {
   canRepost: boolean;
   author: PublicUser;
   canDelete: boolean;
+  /** Reaksi emoji (RANDOM PICTURE). */
+  reactions: ReactionCount[];
+  myReaction: string | null;
+  /** Moderasi: disembunyikan oleh admin/laporan, jumlah laporan (hanya admin yang melihat angkanya). */
+  hidden: boolean;
+  reportCount: number;
+  canReport: boolean;
+  canModerate: boolean;
 }
 export interface CommentView {
   sticker: string | null;
@@ -96,14 +106,13 @@ export const getPoll = async (meId: string, postId: string) => (await loadPolls(
 
 async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; ids?: string[]; limit?: number; video?: boolean; space?: 'feed' | 'random'; anySpace?: boolean }) {
   if (o.ids && !o.ids.length) return [];
-  // Migrasi ringan agar fitur RANDOM PICTURE (album & otomatis hilang) bisa dipakai pada database lama.
-  await sql`alter table posts
-    add column if not exists space text not null default 'feed',
-    add column if not exists album text,
-    add column if not exists expires_at bigint`;
+  // Migrasi ringan agar fitur RANDOM PICTURE, reaksi, laporan, dan moderasi bisa dipakai pada database lama.
+  await ensureExtras();
+  const isAdmin = me.role === 'admin';
   const now = Date.now();
   const rows = await sql<Row[]>`
-    select p.id, p.space, p.album, p.expires_at, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+    select p.id, p.space, p.album, p.expires_at, p.hidden, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+      (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
       (select count(*) from comments x where x.post_id = p.id)::int as comment_count,
@@ -111,6 +120,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
       exists(select 1 from reposts x where x.post_id = p.id and x.user_id = ${me.id}) as reposted
     from posts p left join users u on u.id = p.author_id
     where (p.expires_at is null or p.expires_at > ${now})
+      ${isAdmin ? sql`` : sql`and not p.hidden`}
       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
       ${o.id ? sql`and p.id = ${o.id}` : sql``}
       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
@@ -118,6 +128,11 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
       ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
     order by p.created_at desc limit ${o.limit ?? 100}`;
   const polls = await loadPolls(me.id, rows.map((r) => r.id));
+  const randomIds = rows.filter((r) => r.space === 'random').map((r) => r.id as string);
+  const reacts = randomIds.length
+    ? await sql<Row[]>`select post_id, emoji, count(*)::int as n, bool_or(user_id = ${me.id}) as mine
+        from post_reactions where post_id in ${sql(randomIds)} group by post_id, emoji`
+    : [];
   return rows.map((r): PostView => ({
     id: r.id,
     space: r.space === 'random' ? 'random' : 'feed',
@@ -135,6 +150,12 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
     canRepost: me.role !== 'guest',
     author: rowUser(r),
     canDelete: me.role === 'admin' || r.authorId === me.id,
+    reactions: reacts.filter((x) => x.postId === r.id).map((x) => ({ emoji: x.emoji as string, count: x.n as number })),
+    myReaction: reacts.find((x) => x.postId === r.id && x.mine)?.emoji ?? null,
+    hidden: !!r.hidden,
+    reportCount: isAdmin ? r.reportCount : 0,
+    canReport: me.role !== 'guest' && r.authorId !== me.id,
+    canModerate: isAdmin,
   }));
 }
 
@@ -182,7 +203,7 @@ async function selectComments(me: PublicUser, o: { postId?: string; ids?: string
 }
 
 export const listPosts = (me: PublicUser, authorId?: string) => selectPosts(me, { authorId, space: 'feed' });
-export const listRandomPictures = (me: PublicUser) => selectPosts(me, { space: 'random', limit: 100 });
+export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
 
 /** Reels = semua postingan yang berisi video, terbaru dulu. */
 export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });

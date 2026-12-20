@@ -13,7 +13,13 @@ export function ProfileHeader({
   return (
     <div className="relative border-b border-white/10">
       {own && <ProfileMenu user={user} />}
-      <div className="aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent">
+      <div
+        className="aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent"
+        style={{
+          maskImage: 'linear-gradient(to bottom, #000 35%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, #000 35%, transparent 100%)',
+        }}
+      >
         {user.cover && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={mediaUrl(user.cover)} alt="" className="h-full w-full object-cover" />

@@ -1,8 +1,11 @@
 'use client';
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
-export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit' }: { onDelete: () => void; label: string; onEdit?: () => void; editLabel?: string }) {
+export interface MenuExtra { label: string; icon: ReactNode; onClick: () => void; danger?: boolean }
+
+export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit', extra = [] }: { onDelete?: () => void; label: string; onEdit?: () => void; editLabel?: string; extra?: MenuExtra[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -35,12 +38,23 @@ export function MoreMenu({ onDelete, label, onEdit, editLabel = 'Edit' }: { onDe
               <Pencil size={17} /> {editLabel}
             </button>
           )}
-          <button
-            onClick={() => { setOpen(false); onDelete(); }}
-            className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-red-400 hover:bg-white/10"
-          >
-            <Trash2 size={17} /> {label}
-          </button>
+          {extra.map((x) => (
+            <button
+              key={x.label}
+              onClick={() => { setOpen(false); x.onClick(); }}
+              className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold hover:bg-white/10 ${x.danger ? 'text-red-400' : ''}`}
+            >
+              {x.icon} {x.label}
+            </button>
+          ))}
+          {onDelete && (
+            <button
+              onClick={() => { setOpen(false); onDelete(); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-red-400 hover:bg-white/10"
+            >
+              <Trash2 size={17} /> {label}
+            </button>
+          )}
         </div>
       )}
     </div>

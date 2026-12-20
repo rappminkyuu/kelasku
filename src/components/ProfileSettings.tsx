@@ -74,11 +74,19 @@ export function EditProfile({ me, onSaved }: { me: PublicUser; onSaved?: () => v
       <input ref={coverInput} type="file" accept="image/*" hidden onChange={(e) => { setCoverFile(e.target.files?.[0] ?? null); setRemoveCover(false); e.target.value = ''; }} />
       <input ref={avatarInput} type="file" accept="image/*" hidden onChange={(e) => { setAvatarFile(e.target.files?.[0] ?? null); setRemoveAvatar(false); e.target.value = ''; }} />
 
-      <div className="relative mt-3 aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent">
-        {coverSrc && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={coverSrc} alt="Pratinjau sampul" className="h-full w-full object-cover" />
-        )}
+      <div className="relative mt-3 aspect-[3/1] w-full overflow-hidden">
+        <div
+          className="h-full w-full bg-gradient-to-br from-white/20 via-white/5 to-transparent"
+          style={{
+            maskImage: 'linear-gradient(to bottom, #000 35%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, #000 35%, transparent 100%)',
+          }}
+        >
+          {coverSrc && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={coverSrc} alt="Pratinjau sampul" className="h-full w-full object-cover" />
+          )}
+        </div>
         <div className="absolute inset-0 flex items-center justify-center gap-3 bg-black/30">
           <button type="button" onClick={() => coverInput.current?.click()} aria-label="Ganti foto sampul" title="Ganti foto sampul" className={round}><Camera size={18} /></button>
           {coverSrc && (

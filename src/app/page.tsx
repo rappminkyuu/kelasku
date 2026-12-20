@@ -1,4 +1,4 @@
-import { CalendarCheck, Camera, Clapperboard, Images, Shield } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, Hourglass, Images, Inbox, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -15,6 +15,7 @@ export default async function Home() {
     { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
     { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
     { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
+    ...(me.role !== 'guest' ? [{ href: '/saran', label: 'Kotak Saran', Icon: Inbox }, { href: '/kapsul', label: 'Kapsul Waktu', Icon: Hourglass }] : []),
     ...(me.role === 'admin' ? [{ href: '/admin', label: 'Panel Admin', Icon: Shield }] : []),
   ];
   return (
