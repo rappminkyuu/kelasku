@@ -1,3 +1,5 @@
+import { Archive } from 'lucide-react';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AdminPanel } from '@/components/AdminPanel';
 import { Header } from '@/components/Header';
@@ -11,7 +13,7 @@ export default async function AdminPage() {
   const [users, stats, details] = await Promise.all([listUsers(), getStats(), listDetails()]);
   return (
     <>
-      <Header title="Admin" badge />
+      <Header title="Admin" badge right={<Link href="/admin/arsip" aria-label="Arsip RANDOM PICTURE" title="Arsip RANDOM PICTURE" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Archive size={21} /></Link>} />
       <AdminPanel users={users} meId={me.id} stats={stats} details={details} />
     </>
   );

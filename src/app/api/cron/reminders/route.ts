@@ -1,6 +1,5 @@
 import { bad, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
-import { purgeExpired } from '@/lib/extras';
 import { notifyUsers } from '@/lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +20,5 @@ export async function GET(req: Request) {
       sent++;
     }
   }
-  const purged = await purgeExpired().catch(() => 0);
-  return ok({ sent, purged });
+  return ok({ sent });
 }

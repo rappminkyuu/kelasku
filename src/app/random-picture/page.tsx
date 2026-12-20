@@ -6,7 +6,6 @@ import { RandomPictureComposer } from '@/components/RandomPictureComposer';
 import { RandomShuffle } from '@/components/RandomShuffle';
 import { albumKey, albumTitle } from '@/lib/albums';
 import { requireMe } from '@/lib/auth';
-import { purgeExpired } from '@/lib/extras';
 import { mediaUrl } from '@/lib/media';
 import { listRandomPictures, type PostView } from '@/lib/queries';
 
@@ -28,7 +27,6 @@ function groupAlbums(posts: PostView[]) {
 
 export default async function RandomPicturePage({ searchParams }: { searchParams: { tab?: string; album?: string } }) {
   const me = await requireMe('/random-picture');
-  await purgeExpired().catch(() => 0); // bersihkan foto yang masa tayangnya habis
   const inAlbum = typeof searchParams.album === 'string' && /^[\w-]+$/.test(searchParams.album) ? searchParams.album : null;
   const tab = searchParams.tab === 'album' || inAlbum ? 'album' : 'semua';
   const posts = await listRandomPictures(me, tab === 'album' ? 300 : 100);
