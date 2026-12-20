@@ -13,27 +13,45 @@ export default async function Home() {
   const me = await requireMe();
   const [posts, following, rings, memories, gradLeft] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id), countMemories().catch(() => 0), gradDaysLeft().catch(() => null)]);
   const shortcuts = [
-    ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster & Tugas', Icon: CalendarCheck }] : []),
-    { href: '/kelulusan', label: gradLeft === null ? 'Hitung Mundur Lulus' : gradLeft === 0 ? 'Hari Kelulusan!' : `Lulus ${gradLeft} hari lagi`, Icon: GraduationCap },
-    { href: '/kenangan', label: memories > 0 ? `Kenangan Hari Ini (${memories})` : 'Kenangan Hari Ini', Icon: History },
-    { href: '/wrapped', label: 'Kelasku Wrapped', Icon: Sparkles },
-    { href: '/galeri', label: 'Galeri Kelas', Icon: Images },
-    { href: '/random-picture', label: 'RANDOM PICTURE', Icon: Camera },
-    { href: '/film', label: 'Film RPL 1', Icon: Clapperboard },
-    ...(me.role !== 'guest' ? [{ href: '/saran', label: 'Kotak Saran', Icon: Inbox }, { href: '/kapsul', label: 'Kapsul Waktu', Icon: Hourglass }] : []),
-    ...(me.role === 'admin' ? [{ href: '/admin', label: 'Panel Admin', Icon: Shield }] : []),
+    ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', Icon: CalendarCheck, badge: 0 }] : []),
+    { href: '/kenangan', label: 'Kenangan', Icon: History, badge: memories },
+    { href: '/wrapped', label: 'Wrapped', Icon: Sparkles, badge: 0 },
+    { href: '/galeri', label: 'Galeri', Icon: Images, badge: 0 },
+    { href: '/random-picture', label: 'Random', Icon: Camera, badge: 0 },
+    { href: '/film', label: 'Film', Icon: Clapperboard, badge: 0 },
+    ...(me.role !== 'guest'
+      ? [
+          { href: '/saran', label: 'Saran', Icon: Inbox, badge: 0 },
+          { href: '/kapsul', label: 'Kapsul', Icon: Hourglass, badge: 0 },
+        ]
+      : []),
+    ...(me.role === 'admin' ? [{ href: '/admin', label: 'Admin', Icon: Shield, badge: 0 }] : []),
   ];
+  const gradText = gradLeft === null ? 'Hitung mundur kelulusan' : gradLeft === 0 ? 'Hari ini kelulusan!' : `${gradLeft} hari lagi menuju kelulusan`;
   return (
-    <>
-      <StoryBar me={me} rings={rings} />
-      <nav aria-label="Pintasan" className="grid grid-cols-2 gap-2 border-b border-white/10 p-3">
-        {shortcuts.map(({ href, label, Icon }) => (
-          <Link key={href} href={href} className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-3 text-[14px] font-bold transition hover:bg-white/10 active:scale-[0.97]">
-            <Icon size={19} className="shrink-0 text-white/70" /> <span className="min-w-0 truncate">{label}</span>
+    <Feed
+      me={me}
+      posts={posts}
+      followingIds={following}
+      stories={<StoryBar me={me} rings={rings} />}
+      shortcuts={
+        <div className="border-b border-white/10 p-3">
+          <Link href="/kelulusan" className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-bold transition hover:bg-white/10 active:scale-[0.98]">
+            <GraduationCap size={22} className="shrink-0 text-white/80" />
+            <span className="min-w-0 flex-1 truncate">{gradText}</span>
+            <span className="text-white/40">›</span>
           </Link>
-        ))}
-      </nav>
-      <Feed me={me} posts={posts} followingIds={following} />
-    </>
+          <nav aria-label="Pintasan" className="-mx-3 mt-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {shortcuts.map(({ href, label, Icon, badge }) => (
+              <Link key={href} href={href} className="relative flex w-[72px] shrink-0 snap-start flex-col items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] py-3 text-[12px] font-bold transition hover:bg-white/10 active:scale-95">
+                <Icon size={22} className="text-white/70" />
+                <span>{label}</span>
+                {badge > 0 && <span className="absolute right-1.5 top-1.5 min-w-[18px] rounded-full bg-white px-1 text-center text-[10px] font-extrabold text-black">{badge}</span>}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      }
+    />
   );
 }

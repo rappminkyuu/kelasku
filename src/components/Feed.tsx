@@ -2,7 +2,7 @@
 import { Eye } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { PostView } from '@/lib/queries';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
@@ -13,7 +13,7 @@ import { TabBar } from './TabBar';
 type Tab = 'new' | 'top' | 'following';
 type TabKey = Tab | 'info';
 
-export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostView[]; followingIds: string[] }) {
+export function Feed({ me, posts, followingIds, stories, shortcuts }: { me: PublicUser; posts: PostView[]; followingIds: string[]; stories?: ReactNode; shortcuts?: ReactNode }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('new');
 
@@ -45,6 +45,11 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
           <img src="/logo.png" alt="KelasKu" className="h-9 w-auto" />
           <span className="w-8" />
         </div>
+      </div>
+
+      {stories}
+
+      <div className="sticky top-14 z-20 bg-black/60 backdrop-blur-xl">
         <TabBar<TabKey>
           tabs={[
             { key: 'new', label: 'Terbaru' },
@@ -56,6 +61,8 @@ export function Feed({ me, posts, followingIds }: { me: PublicUser; posts: PostV
           onChange={(k) => (k === 'info' ? router.push('/pengumuman') : setTab(k))}
         />
       </div>
+
+      {shortcuts}
 
       {me.role === 'guest' ? (
         <div className="flex items-start gap-3 border-b border-white/10 px-4 py-3 text-sm text-white/70">
