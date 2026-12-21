@@ -8,6 +8,7 @@ import type { Song } from '@/lib/music';
 export function SongAdmin() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [msg, setMsg] = useState('');
+  const [audioError, setAudioError] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [audio, setAudio] = useState<File | null>(null);
@@ -25,18 +26,18 @@ export function SongAdmin() {
 
   async function chooseAudio(file?: File) {
     if (!file) return;
-    setMsg(''); setPlaying(false); setDuration(0);
+    setMsg(''); setAudioError(''); setPlaying(false); setDuration(0);
+    setAudio(null); setPreview(''); setSourceName(file.name);
     let result = file;
     if (file.type.startsWith('video/') || /\.mp4$/i.test(file.name)) {
       setConverting(true); setProgress(0); setMsg('Mengambil audio dari video dan mengubah ke MP3…');
       try { result = await videoToMp3(file, setProgress); }
-      catch (e) { setMsg((e as Error).message); setConverting(false); return; }
+      catch (e) { setAudioError((e as Error).message); setMsg(''); setConverting(false); return; }
       setConverting(false);
     } else if (!file.type.startsWith('audio/')) {
-      setMsg('Pilih file audio atau video MP4.'); return;
+      setAudioError('Pilih file audio atau video MP4.'); return;
     }
-    if (preview) URL.revokeObjectURL(preview);
-    setAudio(result); setSourceName(file.name); setPreview(URL.createObjectURL(result)); setMsg('File siap. Dengarkan dulu sebelum disimpan.');
+    setAudio(result); setPreview(URL.createObjectURL(result)); setMsg('File siap. Dengarkan dulu sebelum disimpan.');
   }
 
   async function add(e: React.FormEvent<HTMLFormElement>) {
@@ -91,9 +92,10 @@ export function SongAdmin() {
               <div className="mb-3 flex items-center gap-2"><AudioLines size={18} className="text-violet-300"/><b className="text-sm">File musik</b></div>
               <label className="flex min-h-28 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-white/15 bg-white/[.04] p-3 transition hover:border-violet-300/50 hover:bg-violet-400/[.06]">
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-200"><Film size={20}/></span><span className="min-w-0 flex-1"><b className="block text-sm">Pilih audio atau video MP4</b><small className="mt-1 block text-xs leading-relaxed text-white/45">MP4 otomatis diekstrak dan dikonversi menjadi MP3.</small></span><UploadCloud size={19} className="shrink-0 text-violet-200"/>
-                <input type="file" accept="audio/*,video/mp4,.mp4" className="hidden" disabled={busy || converting} onChange={(e) => void chooseAudio(e.target.files?.[0])}/>
+                <input type="file" accept="audio/*,video/mp4,.mp4" className="hidden" disabled={busy || converting} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; void chooseAudio(file); }}/>
               </label>
             {sourceName && <p className="mt-2 truncate text-xs text-white/45">Sumber: {sourceName}</p>}
+            {audioError && <p role="alert" className="mt-3 rounded-xl border border-red-400/25 bg-red-500/10 px-3 py-2.5 text-xs leading-relaxed text-red-200">{audioError}</p>}
             {converting && <div className="mt-3"><div className="mb-1 flex justify-between text-xs text-white/55"><span>Konversi MP3</span><span>{Math.round(progress * 100)}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-violet-400 transition-all" style={{ width: `${progress * 100}%` }}/></div></div>}
             {audio && preview && <div className="mt-3 flex items-center gap-3 rounded-xl bg-white/[.06] p-3"><button type="button" onClick={togglePreview} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-violet-500 text-white">{playing ? <Pause size={17}/> : <Play size={17} fill="currentColor"/>}</button><div className="min-w-0 flex-1"><b className="block text-sm">{audio.name}</b><small className="text-xs text-emerald-300">MP3 siap · {(audio.size / 1024 / 1024).toFixed(1)} MB{duration ? ` · ${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}` : ''}</small></div><CheckCircle2 size={18} className="text-emerald-400"/><audio ref={audioRef} src={preview} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} onEnded={() => setPlaying(false)} className="hidden"/></div>}
           </div>

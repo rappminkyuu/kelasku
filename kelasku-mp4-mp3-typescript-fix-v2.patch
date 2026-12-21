@@ -1,0 +1,35 @@
+diff --git a/src/lib/convert-video-audio.ts b/src/lib/convert-video-audio.ts
+index c9227e4..612c098 100644
+--- a/src/lib/convert-video-audio.ts
++++ b/src/lib/convert-video-audio.ts
+@@ -15,7 +15,7 @@ export async function videoToMp3(file: File, onProgress?: (value: number) => voi
+     const left = decoded.getChannelData(0);
+     const right = channels > 1 ? decoded.getChannelData(1) : left;
+     const block = 1152;
+-    const chunks: Uint8Array[] = [];
++    const chunks: ArrayBuffer[] = [];
+     const toInt16 = (data: Float32Array, start: number, end: number) => {
+       const out = new Int16Array(end - start);
+       for (let i = start; i < end; i++) {
+@@ -29,11 +29,19 @@ export async function videoToMp3(file: File, onProgress?: (value: number) => voi
+       const mp3 = channels > 1
+         ? encoder.encodeBuffer(toInt16(left, i, end), toInt16(right, i, end))
+         : encoder.encodeBuffer(toInt16(left, i, end));
+-      if (mp3.length) chunks.push(new Uint8Array(mp3));
++      if (mp3.length) {
++        const bytes = new Uint8Array(mp3.length);
++        bytes.set(mp3);
++        chunks.push(bytes.buffer);
++      }
+       if (i % (block * 80) === 0) onProgress?.(Math.min(0.95, i / left.length));
+     }
+     const tail = encoder.flush();
+-    if (tail.length) chunks.push(new Uint8Array(tail));
++    if (tail.length) {
++      const bytes = new Uint8Array(tail.length);
++      bytes.set(tail);
++      chunks.push(bytes.buffer);
++    }
+     onProgress?.(1);
+     return new File(chunks, `${file.name.replace(/\.[^.]+$/, '') || 'lagu'}.mp3`, { type: 'audio/mpeg' });
+   } finally {

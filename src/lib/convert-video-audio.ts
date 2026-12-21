@@ -1,3 +1,26 @@
+// lamejs versi npm error "MPEGMode is not defined" kalau di-bundle Next.js,
+// jadi dipakai build browser resminya yang berdiri sendiri.
+const LAME_URL = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+
+type Mp3Encoder = {
+  encodeBuffer(left: Int16Array, right?: Int16Array): Int8Array;
+  flush(): Int8Array;
+};
+type Lame = { Mp3Encoder: new (channels: number, sampleRate: number, kbps: number) => Mp3Encoder };
+
+function loadLame(): Promise<Lame> {
+  const w = window as unknown as { lamejs?: Lame };
+  if (w.lamejs) return Promise.resolve(w.lamejs);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    const fail = () => { script.remove(); reject(new Error('Gagal memuat encoder MP3. Cek koneksi lalu coba lagi.')); };
+    script.src = LAME_URL;
+    script.onload = () => (w.lamejs ? resolve(w.lamejs) : fail());
+    script.onerror = fail;
+    document.head.appendChild(script);
+  });
+}
+
 /** Decode audio from a local video and encode it as MP3 in the browser. */
 export async function videoToMp3(file: File, onProgress?: (value: number) => void): Promise<File> {
   if (!file.type.startsWith('video/') && !/\.mp4$/i.test(file.name)) {
@@ -7,8 +30,10 @@ export async function videoToMp3(file: File, onProgress?: (value: number) => voi
   if (!AudioContextClass) throw new Error('Browser ini belum mendukung konversi audio.');
   const context: AudioContext = new AudioContextClass();
   try {
-    const decoded = await context.decodeAudioData(await file.arrayBuffer());
-    const lame = await import('lamejs');
+    const lame = await loadLame();
+    const decoded = await context.decodeAudioData(await file.arrayBuffer()).catch(() => {
+      throw new Error('Audio di video ini tidak bisa dibaca. Pastikan videonya ada suara, atau coba video lain.');
+    });
     const channels = Math.min(2, decoded.numberOfChannels);
     const sampleRate = decoded.sampleRate;
     const encoder = new lame.Mp3Encoder(channels, sampleRate, 192);
@@ -34,7 +59,10 @@ export async function videoToMp3(file: File, onProgress?: (value: number) => voi
         bytes.set(mp3);
         chunks.push(bytes.buffer);
       }
-      if (i % (block * 80) === 0) onProgress?.(Math.min(0.95, i / left.length));
+      if (i % (block * 80) === 0) {
+        onProgress?.(Math.min(0.95, i / left.length));
+        await new Promise((r) => setTimeout(r)); // beri jeda supaya progress bar bergerak
+      }
     }
     const tail = encoder.flush();
     if (tail.length) {
