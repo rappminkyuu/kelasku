@@ -1,0 +1,47 @@
+diff -ruN a/src/app/api/songs/tiktok-avatar/route.ts d/src/app/api/songs/tiktok-avatar/route.ts
+--- a/src/app/api/songs/tiktok-avatar/route.ts
++++ d/src/app/api/songs/tiktok-avatar/route.ts
+@@ -17,6 +17,21 @@
+   return url.pathname.match(/^\/@([\w.]{2,24})/)?.[1] ?? null;
+ }
+ 
++// Sumber utama: ttsave.app (halaman https://ttsave.app/id/profile).
++async function fromTtsave(user: string): Promise<string | null> {
++  const res = await fetch('https://ttsave.app/download', {
++    method: 'POST',
++    headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json, text/plain, */*', Origin: 'https://ttsave.app', Referer: 'https://ttsave.app/id/profile' },
++    body: JSON.stringify({ query: `https://www.tiktok.com/@${user}`, language_id: '2' }),
++    cache: 'no-store',
++    signal: AbortSignal.timeout(8000),
++  });
++  if (!res.ok) throw new Error(`HTTP ${res.status}`);
++  const html = (await res.text()).replace(/&amp;/g, '&');
++  const links = html.match(/https:\/\/[^"'\s<>\\]*tiktokcdn[^"'\s<>\\]*/g) ?? [];
++  return links.find((l) => /avt-/.test(l)) ?? null; // "avt" = foto profil
++}
++
+ async function fromPage(user: string): Promise<string | null> {
+   const html = await (await get(`https://www.tiktok.com/@${user}`)).text();
+   const raw = html.match(/"avatarLarger":("(?:[^"\\]|\\.)*")/)?.[1];
+@@ -36,15 +51,16 @@
+   const user = await findUsername(input).catch(() => null);
+   if (!user) return bad('Link TikTok tidak dikenali');
+ 
+-  for (const source of [fromPage, fromTikwm]) {
++  const failed: string[] = [];
++  for (const [name, source] of [['ttsave', fromTtsave], ['tiktok', fromPage], ['tikwm', fromTikwm]] as const) {
+     try {
+       const src = await source(user);
+-      if (!src || !/^https:\/\/([\w-]+\.)*(tiktokcdn[\w-]*\.com|tikwm\.com)\//i.test(src)) continue;
++      if (!src || !/^https:\/\/([\w-]+\.)*(tiktokcdn[\w-]*\.com|tikwm\.com)\//i.test(src)) { failed.push(`${name}: foto tidak ditemukan`); continue; }
+       const img = await get(src);
+       const type = img.headers.get('content-type')?.split(';')[0] ?? '';
+-      if (!img.ok || !/^image\/(jpeg|png|webp)$/.test(type)) continue;
++      if (!img.ok || !/^image\/(jpeg|png|webp)$/.test(type)) { failed.push(`${name}: gambar ditolak (${img.status})`); continue; }
+       return new Response(await img.arrayBuffer(), { headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } });
+-    } catch { /* coba sumber berikutnya */ }
++    } catch (e) { failed.push(`${name}: ${(e as Error).message}`); }
+   }
+-  return bad('Foto profil tidak bisa diambil. Coba lagi, atau pilih cover dari galeri.');
++  return bad(`Foto profil @${user} tidak bisa diambil (${failed.join('; ')}).`);
+ }
