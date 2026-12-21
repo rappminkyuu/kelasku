@@ -3,6 +3,7 @@ import { bad, needUser, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
 import { ensureExtras } from '@/lib/extras';
 import { checkMedia, removeUpload } from '@/lib/files';
+import { checkMusic, ensureMusic, type PostMusic } from '@/lib/music';
 import type { Media } from '@/lib/types';
 
 const HOURS = [1, 6, 24, 72, 168];
@@ -38,6 +39,14 @@ export async function POST(req: Request) {
     return bad((e as Error).message);
   }
 
+  await ensureMusic();
+  let music: PostMusic | null = null;
+  try {
+    if (media && space === 'feed') music = await checkMusic(body.music);
+  } catch (e) {
+    return bad((e as Error).message);
+  }
+
   let options: string[] = [];
   let hours = 24;
   if (body.poll) {
@@ -58,8 +67,8 @@ export async function POST(req: Request) {
   try {
     await sql.begin(async (tx) => {
       await tx`
-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny, aib)
-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny}, ${aib})`;
+        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny, aib, music)
+        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny}, ${aib}, ${music ? tx.json(music as never) : null})`;
       if (options.length) {
         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;

@@ -14,6 +14,7 @@ export default async function AdminPage() {
   return (
     <>
       <Header title="Admin" badge right={<Link href="/admin/arsip" aria-label="Arsip RANDOM PICTURE" title="Arsip RANDOM PICTURE" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Archive size={21} /></Link>} />
+      <Link href="/admin/lagu" className="block border-b border-white/10 px-4 py-3 font-bold">♪ Kelola lagu</Link>
       <AdminPanel users={users} meId={me.id} stats={stats} details={details} />
     </>
   );

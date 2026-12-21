@@ -1,3 +1,4 @@
+import { ensureMusic, type PostMusic } from './music';
 import { ensureSeed, sql } from './db';
 import { ensureExtras } from './extras';
 import type { ReactionCount } from './reactions';
@@ -15,6 +16,7 @@ export interface PollView {
   ended: boolean;
 }
 export interface PostView {
+  music?: PostMusic | null;
   id: string;
   space: 'feed' | 'random' | 'info';
   album: string | null;
@@ -115,12 +117,13 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
   if (o.ids && !o.ids.length) return [];
   // Migrasi ringan agar fitur RANDOM PICTURE, reaksi, laporan, dan moderasi bisa dipakai pada database lama.
   await ensureExtras();
+  await ensureMusic();
   const isAdmin = me.role === 'admin';
   const now = Date.now();
   // Postingan privat hanya tampil di profil sendiri atau lewat tautan langsung milik sendiri (tidak di beranda, reels, atau profil orang lain).
   const ownerView = (!!o.authorId && o.authorId === me.id) || !!o.id;
   const rows = await sql<Row[]>`
-    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.aib, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.aib, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, p.music, ${userCols()},
       (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
@@ -151,6 +154,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
     expiresAt: r.expiresAt ?? null,
     text: r.text,
     media: rowMedia(r),
+    music: (r.music as PostMusic | null) ?? null,
     poll: polls.get(r.id) ?? null,
     createdAt: r.createdAt,
     likeCount: r.likeCount,

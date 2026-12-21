@@ -8,6 +8,8 @@ import { fullDate, handleOf, timeAgo, timeLeft } from '@/lib/format';
 import type { PostView } from '@/lib/queries';
 import { Avatar } from './Avatar';
 import { MediaView } from './MediaView';
+import { MusicPlayer } from './MusicPlayer';
+import { mediaUrl } from '@/lib/media';
 import { MoreMenu, type MenuExtra } from './MoreMenu';
 import { PollCard } from './PollCard';
 import { ReactionBar } from './ReactionBar';
@@ -120,11 +122,14 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   const avatar = isRandomPicture
     ? <img src="/random-picture-avatar.webp" alt="Secret" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
     : <Avatar user={post.author} size={detail ? 48 : 42} />;
-  const media = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
+  const plain = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
         ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove, canSticker: post.canRepost }
         : { title: post.author.name, shareUrl: `/post/${post.id}`, canSticker: post.canRepost }}
       openHref={!detail && post.media.type === 'image' ? `/post/${post.id}` : undefined}
       reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
+  const media = post.music && post.media
+    ? <ViewTrack postId={post.id}><MusicPlayer music={post.music} videoSrc={post.media.type === 'video' ? mediaUrl(post.media.file) : undefined}><MediaView media={post.media} /></MusicPlayer></ViewTrack>
+    : plain;
   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
 
   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';

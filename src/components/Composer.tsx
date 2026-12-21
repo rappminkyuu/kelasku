@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { uploadMedia, uploadVideoThumb } from '@/lib/media';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
+import { MusicPicker } from './MusicPicker';
+import type { PostMusic } from '@/lib/music';
 
 const MAX = 500;
 const DURATIONS = [
@@ -40,6 +42,8 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
     if (input.current) input.current.value = '';
   }
 
+  const [music, setMusic] = useState<PostMusic | null>(null);
+  useEffect(() => setMusic(null), [file]);
   const filled = options.map((o) => o.trim()).filter(Boolean);
   const pollValid = !pollOn || (filled.length >= 2 && !!text.trim());
   const canSend = !busy && pollValid && (!!text.trim() || !!file);
@@ -55,7 +59,7 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
       const res = await fetch('/api/posts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, media, poll: pollOn ? { options: filled, hours } : undefined, ...(announce ? { space: 'info' } : {}) }),
+        body: JSON.stringify({ text, media, music, poll: pollOn ? { options: filled, hours } : undefined, ...(announce ? { space: 'info' } : {}) }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal memposting');
       setText('');
@@ -97,6 +101,8 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
             </button>
           </div>
         )}
+
+        {file && preview && !announce && <MusicPicker file={file} preview={preview} value={music} onChange={setMusic} />}
 
         {pollOn && (
           <div className="mb-3 space-y-2 rounded-2xl border border-white/15 p-3">
