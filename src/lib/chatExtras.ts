@@ -1,3 +1,4 @@
+import { once } from './once';
 import { sql } from './db';
 
 /**
@@ -6,7 +7,7 @@ import { sql } from './db';
  */
 let ready: Promise<void> | null = null;
 export function ensureChatExtras(): Promise<void> {
-  return (ready ??= (async () => {
+  return (ready ??= once('chatExtras-1', async () => {
     await sql`alter table messages add column if not exists deleted_at bigint`;
     await sql`alter table messages add column if not exists alias text`;
     await sql`alter table chat_members add column if not exists alias text`;
@@ -19,5 +20,5 @@ export function ensureChatExtras(): Promise<void> {
     )`;
     await sql`create index if not exists message_hidden_user_idx on message_hidden (user_id)`;
     await sql`alter table message_hidden enable row level security`;
-  })().catch((e) => { ready = null; throw e; }));
+  }).catch((e) => { ready = null; throw e; }));
 }

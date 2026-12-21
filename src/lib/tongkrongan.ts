@@ -1,3 +1,4 @@
+import { once } from './once';
 import { sql } from './db';
 import { ensureStudentColumns } from './siswa';
 
@@ -10,9 +11,9 @@ export type Gender = keyof typeof HANGOUTS;
 
 let ready: Promise<void> | null = null;
 export function ensureHangoutColumn(): Promise<void> {
-  return (ready ??= (async () => {
+  return (ready ??= once('tongkrongan-1', async () => {
     await sql`alter table chats add column if not exists hangout text`;
-  })().catch((e) => { ready = null; throw e; }));
+  }).catch((e) => { ready = null; throw e; }));
 }
 
 let lastSync = 0;

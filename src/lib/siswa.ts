@@ -1,3 +1,4 @@
+import { once } from './once';
 import { sql } from './db';
 
 /** Data induk siswa. Hanya admin yang boleh mengubah; siswa cuma bisa melihat punyanya sendiri. */
@@ -12,13 +13,13 @@ export interface StudentDetail {
 let ready: Promise<void> | null = null;
 /** Menambah kolom kalau belum ada, jadi tidak wajib menjalankan SQL manual. */
 export function ensureStudentColumns(): Promise<void> {
-  return (ready ??= (async () => {
+  return (ready ??= once('siswa-1', async () => {
     await sql`alter table users add column if not exists birth_date date`;
     await sql`alter table users add column if not exists birth_place text`;
     await sql`alter table users add column if not exists gender text`;
     await sql`alter table users add column if not exists nis text`;
     await sql`alter table users add column if not exists nisn text`;
-  })().catch((e) => { ready = null; throw e; }));
+  }).catch((e) => { ready = null; throw e; }));
 }
 
 const SELECT = sql`to_char(birth_date, 'YYYY-MM-DD') as birth_date, birth_place, gender, nis, nisn`;

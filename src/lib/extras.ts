@@ -1,9 +1,10 @@
+import { once } from './once';
 import { sql } from './db';
 
 /** Migrasi ringan (sekali per instance) untuk fitur RANDOM PICTURE lanjutan, Kotak Saran, dan Kapsul Waktu. */
 let done: Promise<void> | null = null;
 export function ensureExtras(): Promise<void> {
-  return (done ??= (async () => {
+  return (done ??= once('extras-1', async () => {
     await sql`alter table posts
       add column if not exists space text not null default 'feed',
       add column if not exists expires_at bigint,
@@ -58,7 +59,7 @@ export function ensureExtras(): Promise<void> {
     await sql`alter table post_reports enable row level security`;
     await sql`alter table saran enable row level security`;
     await sql`alter table kapsul enable row level security`;
-  })().catch((e) => { done = null; throw e; }));
+  }).catch((e) => { done = null; throw e; }));
 }
 
 /** Hapus foto RANDOM PICTURE yang masa tayangnya habis (baris database + file di R2). */

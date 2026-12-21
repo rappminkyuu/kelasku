@@ -1,3 +1,4 @@
+import { once } from './once';
 import { randomUUID } from 'crypto';
 import { sql } from './db';
 import { rowUser, userCols } from './queries';
@@ -34,7 +35,7 @@ const SOMEONE: PublicUser = { id: 'guest', role: 'guest', name: 'Someone', bio: 
 
 let ready: Promise<void> | null = null;
 export function ensureActivities(): Promise<void> {
-  return (ready ??= (async () => {
+  return (ready ??= once('activity-1', async () => {
     await sql`alter table users add column if not exists activity_read_at bigint not null default 0`;
     await sql`create table if not exists activities (
       id text primary key,
@@ -50,7 +51,7 @@ export function ensureActivities(): Promise<void> {
     await sql`create index if not exists activities_recipient_idx on activities (recipient_id, created_at desc)`;
     await sql`create index if not exists activities_lookup_idx on activities (actor_id, post_id, kind)`;
     await sql`alter table activities enable row level security`;
-  })().catch((e) => { ready = null; throw e; }));
+  }).catch((e) => { ready = null; throw e; }));
 }
 
 const clip = (s: string, n = 140) => {

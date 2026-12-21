@@ -1,3 +1,4 @@
+import { once } from './once';
 import { sql } from './db';
 import { rowUser, userCols } from './queries';
 import type { PublicUser } from './types';
@@ -10,7 +11,7 @@ export const MAX_CAST = 30;
 /** Migrasi ringan (sekali per instance): tabel pemeran film dibuat otomatis. */
 let done: Promise<void> | null = null;
 export function ensureFilmCast(): Promise<void> {
-  return (done ??= (async () => {
+  return (done ??= once('filmCast-1', async () => {
     await sql`create table if not exists film_cast (
       film_id text not null references films(id) on delete cascade,
       user_id text not null references users(id) on delete cascade,
@@ -18,7 +19,7 @@ export function ensureFilmCast(): Promise<void> {
       primary key (film_id, user_id))`;
     await sql`create index if not exists film_cast_user_idx on film_cast (user_id)`;
     await sql`alter table film_cast enable row level security`;
-  })().catch((e) => { done = null; throw e; }));
+  }).catch((e) => { done = null; throw e; }));
 }
 
 /** Pemeran tiap film (siswa terdaftar), urut sesuai waktu ditambahkan. */

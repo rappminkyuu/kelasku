@@ -1,3 +1,4 @@
+import { once } from './once';
 import { randomUUID } from 'crypto';
 import { sql } from './db';
 import { isLetterId, letterTemplate, type LetterId } from './letterTemplates';
@@ -25,7 +26,7 @@ export type WallScope = 'all' | 'to' | 'from';
 /** Migrasi ringan (sekali per instance): tabel surat apresiasi dibuat otomatis. */
 let done: Promise<void> | null = null;
 export function ensureApresiasi(): Promise<void> {
-  return (done ??= (async () => {
+  return (done ??= once('apresiasi-1', async () => {
     await sql`create table if not exists apresiasi (
       id text primary key,
       from_id text not null references users(id) on delete cascade,
@@ -37,7 +38,7 @@ export function ensureApresiasi(): Promise<void> {
     await sql`create index if not exists apresiasi_to_idx on apresiasi (to_id, created_at desc)`;
     await sql`create index if not exists apresiasi_from_idx on apresiasi (from_id, created_at desc)`;
     await sql`alter table apresiasi enable row level security`;
-  })().catch((e) => { done = null; throw e; }));
+  }).catch((e) => { done = null; throw e; }));
 }
 
 async function usersById(ids: string[]): Promise<Map<string, PublicUser>> {

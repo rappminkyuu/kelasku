@@ -1,3 +1,4 @@
+import { once } from './once';
 import { randomUUID } from 'crypto';
 import { sql } from './db';
 import { daysUntil } from './gradFormat';
@@ -14,7 +15,7 @@ export const DEFAULT_TITLE = 'Kelulusan Kelas';
 /** Migrasi ringan (sekali per instance): tabel dibuat otomatis saat dibuka. */
 let done: Promise<void> | null = null;
 export function ensureGraduation(): Promise<void> {
-  return (done ??= (async () => {
+  return (done ??= once('kelulusan-1', async () => {
     await sql`create table if not exists grad_config (
       id text primary key, title text not null, grad_at bigint not null, updated_at bigint not null)`;
     await sql`create table if not exists grad_dates (
@@ -28,7 +29,7 @@ export function ensureGraduation(): Promise<void> {
     await sql`alter table grad_config enable row level security`;
     await sql`alter table grad_dates enable row level security`;
     await sql`alter table grad_messages enable row level security`;
-  })().catch((e) => { done = null; throw e; }));
+  }).catch((e) => { done = null; throw e; }));
 }
 
 export interface GradConfig { title: string; gradAt: number }
