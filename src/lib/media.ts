@@ -1,5 +1,14 @@
 /** Helper sisi klien untuk media di Cloudflare R2. */
-export const mediaUrl = (file: string) => `${(process.env.NEXT_PUBLIC_R2_PUBLIC_URL ?? '').replace(/\/$/, '')}/${file}`;
+
+/**
+ * Alamat media untuk browser: lewat domain sendiri (/m/<file>), yang diteruskan Vercel ke R2 (lihat rewrites di next.config.mjs).
+ * Alamat R2 langsung (pub-xxxx.r2.dev) diblokir/dibatasi sebagian provider internet & DNS di Indonesia, jadi foto dan video
+ * tidak tampil di sebagian perangkat. Domain Vercel sendiri tidak terkena masalah itu.
+ */
+export const mediaUrl = (file: string) => `/m/${file}`;
+
+/** Alamat R2 langsung (absolut). Hanya untuk server / tag preview link (og:image, og:video), bukan untuk dibuka browser pengguna. */
+export const r2Url = (file: string) => `${(process.env.NEXT_PUBLIC_R2_PUBLIC_URL ?? '').replace(/\/$/, '')}/${file}`;
 
 export interface Uploaded { file: string; w?: number; h?: number }
 

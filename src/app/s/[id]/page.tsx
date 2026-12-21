@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { cache } from 'react';
 import { sql } from '@/lib/db';
 import { ensureExtras } from '@/lib/extras';
-import { mediaUrl } from '@/lib/media';
+import { r2Url } from '@/lib/media';
 import { GoNow } from './GoNow';
 
 export const dynamic = 'force-dynamic';
@@ -40,8 +40,8 @@ function origin() {
 async function thumbFor(videoFile: string): Promise<string | null> {
   const key = videoFile.replace(/\.\w+$/, '-thumb.jpg');
   try {
-    const r = await fetch(mediaUrl(key), { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2500) });
-    return r.ok ? mediaUrl(key) : null;
+    const r = await fetch(r2Url(key), { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    return r.ok ? r2Url(key) : null;
   } catch { return null; }
 }
 
@@ -63,7 +63,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   let size: { width: number; height: number } | undefined;
   if (isImage) {
     // Foto asli bisa berukuran beberapa MB; WhatsApp menolak gambar preview yang terlalu besar, jadi kecilkan dulu.
-    image = `${base}/_next/image?url=${encodeURIComponent(mediaUrl(p.mediaFile!))}&w=1200&q=75`;
+    image = `${base}/_next/image?url=${encodeURIComponent(r2Url(p.mediaFile!))}&w=1200&q=75`;
     if (p.mediaW && p.mediaH) { const k = Math.min(1, 1200 / p.mediaW); size = { width: Math.round(p.mediaW * k), height: Math.round(p.mediaH * k) }; }
   } else if (isVideo) {
     const t = await thumbFor(p.mediaFile!);
@@ -80,7 +80,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
       title, description, siteName: 'KelasKu', locale: 'id_ID',
       type: isVideo ? 'video.other' : 'website',
       images: [{ url: image, ...size }],
-      ...(isVideo ? { videos: [{ url: mediaUrl(p.mediaFile!), type: videoType, ...(p.mediaW && p.mediaH ? { width: p.mediaW, height: p.mediaH } : {}) }] } : {}),
+      ...(isVideo ? { videos: [{ url: r2Url(p.mediaFile!), type: videoType, ...(p.mediaW && p.mediaH ? { width: p.mediaW, height: p.mediaH } : {}) }] } : {}),
     },
     twitter: { card: 'summary_large_image', title, description, images: [image] },
   };

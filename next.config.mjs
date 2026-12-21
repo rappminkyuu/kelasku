@@ -8,5 +8,10 @@ const nextConfig = {
   experimental: { serverComponentsExternalPackages: ['firebase-admin'] },
   // Dipakai halaman preview link (/s/:id) untuk mengecilkan foto asli sebelum dikirim ke WhatsApp dsb.
   images: { remotePatterns: r2Pattern ? [r2Pattern] : [] },
+  // Foto/video dibuka lewat domain sendiri (/m/<file>) lalu diteruskan ke R2. Alamat r2.dev langsung diblokir sebagian provider internet di Indonesia.
+  async rewrites() {
+    if (!r2) return [];
+    return [{ source: '/m/:file', destination: `${r2.replace(/\/$/, '')}/:file` }];
+  },
 };
 export default nextConfig;
