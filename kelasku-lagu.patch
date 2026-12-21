@@ -1,0 +1,452 @@
+diff --git a/src/app/admin/lagu/page.tsx b/src/app/admin/lagu/page.tsx
+new file mode 100644
+index 0000000..a54beb7
+--- /dev/null
++++ b/src/app/admin/lagu/page.tsx
+@@ -0,0 +1,8 @@
++import { redirect } from 'next/navigation';
++import { SongAdmin } from '@/components/SongAdmin';
++import { requireMe } from '@/lib/auth';
++
++export default async function Page() {
++  if ((await requireMe()).role !== 'admin') redirect('/');
++  return <SongAdmin />;
++}
+diff --git a/src/app/admin/page.tsx b/src/app/admin/page.tsx
+index ba3c26f..5202f2f 100644
+--- a/src/app/admin/page.tsx
++++ b/src/app/admin/page.tsx
+@@ -14,6 +14,7 @@ export default async function AdminPage() {
+   return (
+     <>
+       <Header title="Admin" badge right={<Link href="/admin/arsip" aria-label="Arsip RANDOM PICTURE" title="Arsip RANDOM PICTURE" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Archive size={21} /></Link>} />
++      <Link href="/admin/lagu" className="block border-b border-white/10 px-4 py-3 font-bold">♪ Kelola lagu</Link>
+       <AdminPanel users={users} meId={me.id} stats={stats} details={details} />
+     </>
+   );
+diff --git a/src/app/api/posts/route.ts b/src/app/api/posts/route.ts
+index 3b664ac..4f1feae 100644
+--- a/src/app/api/posts/route.ts
++++ b/src/app/api/posts/route.ts
+@@ -3,6 +3,7 @@ import { bad, needUser, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { ensureExtras } from '@/lib/extras';
+ import { checkMedia, removeUpload } from '@/lib/files';
++import { checkMusic, ensureMusic, type PostMusic } from '@/lib/music';
+ import type { Media } from '@/lib/types';
+ 
+ const HOURS = [1, 6, 24, 72, 168];
+@@ -38,6 +39,14 @@ export async function POST(req: Request) {
+     return bad((e as Error).message);
+   }
+ 
++  await ensureMusic();
++  let music: PostMusic | null = null;
++  try {
++    if (media && space === 'feed') music = await checkMusic(body.music);
++  } catch (e) {
++    return bad((e as Error).message);
++  }
++
+   let options: string[] = [];
+   let hours = 24;
+   if (body.poll) {
+@@ -58,8 +67,8 @@ export async function POST(req: Request) {
+   try {
+     await sql.begin(async (tx) => {
+       await tx`
+-        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny, aib)
+-        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny}, ${aib})`;
++        insert into posts (id, author_id, text, media_type, media_file, media_w, media_h, created_at, space, album, expires_at, funny, aib, music)
++        values (${id}, ${me.id}, ${text}, ${media?.type ?? null}, ${media?.file ?? null}, ${media?.w ?? null}, ${media?.h ?? null}, ${now}, ${space}, ${album}, ${expiresAt}, ${funny}, ${aib}, ${music ? tx.json(music as never) : null})`;
+       if (options.length) {
+         await tx`insert into polls (post_id, ends_at) values (${id}, ${now + hours * 3600_000})`;
+         await tx`insert into poll_options ${tx(options.map((label, position) => ({ id: randomUUID(), post_id: id, label, position })))}`;
+diff --git a/src/app/api/songs/route.ts b/src/app/api/songs/route.ts
+new file mode 100644
+index 0000000..4c98684
+--- /dev/null
++++ b/src/app/api/songs/route.ts
+@@ -0,0 +1,38 @@
++import { randomUUID } from 'crypto';
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { checkMedia } from '@/lib/files';
++import { ensureMusic, listSongs } from '@/lib/music';
++
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  if (!(await needUser())) return bad('Belum login', 401);
++  return ok({ songs: await listSongs() });
++}
++
++export async function POST(req: Request) {
++  if ((await needUser())?.role !== 'admin') return bad('Khusus admin', 403);
++  const b = await req.json().catch(() => null);
++  const title = String(b?.title ?? '').trim().slice(0, 100);
++  const artist = String(b?.artist ?? '').trim().slice(0, 100);
++  if (!title || !artist) return bad('Judul dan artis wajib diisi');
++  try {
++    const cover = await checkMedia({ file: b.cover });
++    const audio = await checkMedia({ file: b.audio }, { audio: true });
++    if (cover?.type !== 'image' || !audio || audio.type === 'image') return bad('Cover harus gambar, lagu harus audio');
++    await ensureMusic();
++    await sql`insert into songs values (${randomUUID()}, ${title}, ${artist}, ${cover.file}, ${audio.file}, ${Date.now()})`;
++  } catch (e) {
++    return bad((e as Error).message);
++  }
++  return ok();
++}
++
++export async function DELETE(req: Request) {
++  if ((await needUser())?.role !== 'admin') return bad('Khusus admin', 403);
++  await ensureMusic();
++  // File di R2 sengaja tidak dihapus: postingan lama masih memakainya.
++  await sql`delete from songs where id = ${new URL(req.url).searchParams.get('id') ?? ''}`;
++  return ok();
++}
+diff --git a/src/components/Composer.tsx b/src/components/Composer.tsx
+index a1fff63..bfe6fa3 100644
+--- a/src/components/Composer.tsx
++++ b/src/components/Composer.tsx
+@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
+ import { uploadMedia, uploadVideoThumb } from '@/lib/media';
+ import type { PublicUser } from '@/lib/types';
+ import { Avatar } from './Avatar';
++import { MusicPicker } from './MusicPicker';
++import type { PostMusic } from '@/lib/music';
+ 
+ const MAX = 500;
+ const DURATIONS = [
+@@ -40,6 +42,8 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
+     if (input.current) input.current.value = '';
+   }
+ 
++  const [music, setMusic] = useState<PostMusic | null>(null);
++  useEffect(() => setMusic(null), [file]);
+   const filled = options.map((o) => o.trim()).filter(Boolean);
+   const pollValid = !pollOn || (filled.length >= 2 && !!text.trim());
+   const canSend = !busy && pollValid && (!!text.trim() || !!file);
+@@ -55,7 +59,7 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
+       const res = await fetch('/api/posts', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify({ text, media, poll: pollOn ? { options: filled, hours } : undefined, ...(announce ? { space: 'info' } : {}) }),
++        body: JSON.stringify({ text, media, music, poll: pollOn ? { options: filled, hours } : undefined, ...(announce ? { space: 'info' } : {}) }),
+       });
+       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal memposting');
+       setText('');
+@@ -98,6 +102,8 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
+           </div>
+         )}
+ 
++        {file && preview && !announce && <MusicPicker file={file} preview={preview} value={music} onChange={setMusic} />}
++
+         {pollOn && (
+           <div className="mb-3 space-y-2 rounded-2xl border border-white/15 p-3">
+             {options.map((o, i) => (
+diff --git a/src/components/MusicPicker.tsx b/src/components/MusicPicker.tsx
+new file mode 100644
+index 0000000..1e8d904
+--- /dev/null
++++ b/src/components/MusicPicker.tsx
+@@ -0,0 +1,69 @@
++'use client';
++import { useEffect, useState } from 'react';
++import type { PostMusic, Song } from '@/lib/music';
++import { mediaUrl } from '@/lib/media';
++import { MusicPlayer } from './MusicPlayer';
++
++export function MusicPicker({ file, preview, value, onChange }: { file: File; preview: string; value: PostMusic | null; onChange: (m: PostMusic | null) => void }) {
++  const isVideo = file.type.startsWith('video/');
++  const [songs, setSongs] = useState<Song[] | null>(null);
++  const [q, setQ] = useState('');
++  const [len, setLen] = useState(0); // durasi lagu
++  const [vlen, setVlen] = useState(0); // durasi video
++  const [custom, setCustom] = useState(false);
++  const set = (x: Partial<PostMusic>) => onChange({ ...value!, ...x });
++  useEffect(() => {
++    if (!isVideo) return;
++    const v = document.createElement('video');
++    v.onloadedmetadata = () => setVlen(v.duration);
++    v.src = preview;
++  }, [preview, isVideo]);
++
++  const open = () => fetch('/api/songs').then((r) => r.json()).then((d) => setSongs(d.songs ?? []));
++  const range = (label: string, v: number, max: number, fn: (n: number) => void) => (
++    <label className="block text-xs text-white/70">{label}: {Math.round(v)} dtk
++      <input type="range" min={0} max={Math.floor(max)} value={v} onChange={(e) => fn(Number(e.target.value))} className="w-full" />
++    </label>
++  );
++
++  if (!value) return (
++    <div className="mb-3">
++      <button type="button" onClick={open} className="rounded-full border border-white/20 px-4 py-1.5 text-sm font-bold">♪ Tambah lagu</button>
++      {songs && (
++        <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-2xl border border-white/10 p-2">
++          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari lagu atau artis" className="input w-full" />
++          {!songs.length && <p className="p-2 text-sm text-white/50">Belum ada lagu dari admin.</p>}
++          {songs.filter((s) => `${s.title} ${s.artist}`.toLowerCase().includes(q.toLowerCase())).map((s) => (
++            <button type="button" key={s.id} onClick={() => onChange({ ...s, start: 0, dur: isVideo ? 0 : 30, orig: false, vs: 0, ve: 0 })} className="flex w-full items-center gap-3 p-1 text-left text-sm">
++              <img src={mediaUrl(s.cover)} alt="" className="h-10 w-10 rounded-lg object-cover" />
++              <span><b>{s.title}</b><br />{s.artist}</span>
++            </button>
++          ))}
++        </div>
++      )}
++    </div>
++  );
++
++  return (
++    <div className="mb-3 space-y-2">
++      <audio src={mediaUrl(value.audio)} preload="metadata" onLoadedMetadata={(e) => setLen(e.currentTarget.duration)} />
++      <MusicPlayer key={`${value.id}-${value.start}-${value.dur}-${value.vs}-${value.ve}-${value.orig}`} music={value} videoSrc={isVideo ? preview : undefined}>
++        <img src={preview} alt="" className="max-h-96 w-full object-contain" />
++      </MusicPlayer>
++      {range('Lagu mulai dari', value.start, Math.max(0, len - 1), (start) => set({ start }))}
++      {!isVideo && (
++        <div className="flex flex-wrap gap-2 text-sm">
++          {[15, 30, 60].map((d) => <button type="button" key={d} onClick={() => { setCustom(false); set({ dur: d }); }} className={`rounded-full border px-3 py-1 ${!custom && value.dur === d ? 'bg-white text-black' : 'border-white/20'}`}>{d} dtk</button>)}
++          <button type="button" onClick={() => setCustom(true)} className={`rounded-full border px-3 py-1 ${custom ? 'bg-white text-black' : 'border-white/20'}`}>Custom</button>
++          {custom && <input type="number" min={1} value={value.dur || ''} onChange={(e) => set({ dur: Number(e.target.value) })} placeholder="detik" className="input w-24" />}
++        </div>
++      )}
++      {isVideo && <>
++        {range('Video mulai', value.vs, vlen, (vs) => set({ vs: Math.min(vs, (value.ve || vlen) - 1) }))}
++        {range('Video selesai', value.ve || vlen, vlen, (ve) => set({ ve: Math.max(ve, value.vs + 1) }))}
++        <label className="flex gap-2 text-sm"><input type="checkbox" checked={value.orig} onChange={(e) => set({ orig: e.target.checked })} />Suara asli video ikut diputar</label>
++      </>}
++      <button type="button" onClick={() => onChange(null)} className="text-sm text-red-400">Hapus lagu</button>
++    </div>
++  );
++}
+diff --git a/src/components/MusicPlayer.tsx b/src/components/MusicPlayer.tsx
+new file mode 100644
+index 0000000..ee9d3ff
+--- /dev/null
++++ b/src/components/MusicPlayer.tsx
+@@ -0,0 +1,67 @@
++'use client';
++import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
++import { useRef, useState } from 'react';
++import { mediaUrl } from '@/lib/media';
++import type { PostMusic } from '@/lib/music';
++
++let stopOther: (() => void) | null = null;
++
++/** Kartu lagu ala iPhone. `videoSrc` = video yang disinkronkan; tanpa itu, `children` = fotonya. */
++export function MusicPlayer({ music: m, videoSrc, children }: { music: PostMusic; videoSrc?: string; children?: React.ReactNode }) {
++  const audio = useRef<HTMLAudioElement>(null);
++  const video = useRef<HTMLVideoElement>(null);
++  const [on, setOn] = useState(false);
++  const [orig, setOrig] = useState(m.orig);
++  const [p, setP] = useState(0);
++
++  const stop = () => { audio.current?.pause(); video.current?.pause(); setOn(false); };
++  // Posisi lagu mengikuti video; kalau lagunya sudah habis, video tetap lanjut.
++  function sync() {
++    const a = audio.current!, v = video.current!;
++    if (m.ve && v.currentTime >= m.ve) { v.currentTime = m.vs; stop(); return; }
++    if (v.currentTime < m.vs - 0.3) v.currentTime = m.vs;
++    const t = m.start + Math.max(0, v.currentTime - m.vs);
++    if (a.duration && t >= a.duration) return a.pause();
++    if (Math.abs(a.currentTime - t) > 0.4) a.currentTime = t;
++    if (!v.paused && a.paused) void a.play().catch(() => {});
++    setP((v.currentTime - m.vs) / ((m.ve || v.duration) - m.vs) || 0);
++  }
++  function tick() {
++    if (videoSrc) return;
++    const a = audio.current!;
++    const end = m.dur ? Math.min(m.start + m.dur, a.duration) : a.duration;
++    if (a.currentTime >= end - 0.1) a.currentTime = m.start;
++    setP((a.currentTime - m.start) / (end - m.start) || 0);
++  }
++  function toggle() {
++    if (on) return stop();
++    stopOther?.(); stopOther = stop;
++    const a = audio.current!;
++    if (videoSrc) { a.currentTime = m.start + Math.max(0, video.current!.currentTime - m.vs); void a.play().catch(() => {}); void video.current!.play(); }
++    else {
++      if (a.currentTime < m.start) a.currentTime = m.start;
++      void a.play();
++    }
++    setOn(true);
++  }
++
++  return (
++    <div className="mt-3 overflow-hidden rounded-3xl border border-white/10 bg-white/[0.06]">
++      {videoSrc ? (
++        <video ref={video} src={`${videoSrc}#t=${m.vs || 0.1}`} muted={!orig} playsInline preload="metadata" onClick={toggle}
++          onPlay={sync} onTimeUpdate={sync} onPause={() => { audio.current?.pause(); setOn(false); }} onEnded={stop} className="max-h-[75vh] w-full bg-black object-contain" />
++      ) : children}
++      <audio ref={audio} src={mediaUrl(m.audio)} preload="metadata" onTimeUpdate={tick} onEnded={() => { if (!videoSrc) { audio.current!.currentTime = m.start; void audio.current!.play(); } }} />
++      <div className="flex items-center gap-3 p-3">
++        <img src={mediaUrl(m.cover)} alt="" className="h-14 w-14 rounded-xl object-cover shadow-lg" />
++        <div className="min-w-0 flex-1">
++          <p className="truncate text-sm font-bold">{m.title}</p>
++          <p className="truncate text-xs text-white/60">{m.artist}</p>
++          <div className="mt-2 h-1 rounded-full bg-white/15"><div className="h-full rounded-full bg-white" style={{ width: `${Math.min(1, Math.max(0, p)) * 100}%` }} /></div>
++        </div>
++        {videoSrc && <button type="button" onClick={() => setOrig(!orig)} aria-label="Suara asli video" className="p-2">{orig ? <Volume2 size={20} /> : <VolumeX size={20} />}</button>}
++        <button type="button" onClick={toggle} aria-label={on ? 'Jeda' : 'Putar'} className="grid h-10 w-10 place-items-center rounded-full bg-white text-black">{on ? <Pause size={18} /> : <Play size={18} />}</button>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index 83fb95c..73ca5f8 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -8,6 +8,8 @@ import { fullDate, handleOf, timeAgo, timeLeft } from '@/lib/format';
+ import type { PostView } from '@/lib/queries';
+ import { Avatar } from './Avatar';
+ import { MediaView } from './MediaView';
++import { MusicPlayer } from './MusicPlayer';
++import { mediaUrl } from '@/lib/media';
+ import { MoreMenu, type MenuExtra } from './MoreMenu';
+ import { PollCard } from './PollCard';
+ import { ReactionBar } from './ReactionBar';
+@@ -120,11 +122,14 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+   const avatar = isRandomPicture
+     ? <img src="/random-picture-avatar.webp" alt="Secret" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
+     : <Avatar user={post.author} size={detail ? 48 : 42} />;
+-  const media = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
++  const plain = post.media && <ViewTrack postId={post.id}><MediaView media={post.media} className="mt-3 rounded-2xl border border-white/10" lightbox={post.media.type !== 'image' ? undefined : post.space === 'random'
+         ? { title: 'RANDOM PICTURE', shareUrl: `/post/${post.id}`, canDelete: post.canDelete, onDelete: remove, canSticker: post.canRepost }
+         : { title: post.author.name, shareUrl: `/post/${post.id}`, canSticker: post.canRepost }}
+       openHref={!detail && post.media.type === 'image' ? `/post/${post.id}` : undefined}
+       reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
++  const media = post.music && post.media
++    ? <ViewTrack postId={post.id}><MusicPlayer music={post.music} videoSrc={post.media.type === 'video' ? mediaUrl(post.media.file) : undefined}><MediaView media={post.media} /></MusicPlayer></ViewTrack>
++    : plain;
+   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
+ 
+   const btn = 'group flex items-center gap-1.5 rounded-full p-2 text-white/50 transition hover:bg-white/10 hover:text-white';
+diff --git a/src/components/SongAdmin.tsx b/src/components/SongAdmin.tsx
+new file mode 100644
+index 0000000..5bd3300
+--- /dev/null
++++ b/src/components/SongAdmin.tsx
+@@ -0,0 +1,48 @@
++'use client';
++import { useEffect, useState } from 'react';
++import { uploadMedia, mediaUrl } from '@/lib/media';
++import type { Song } from '@/lib/music';
++
++export function SongAdmin() {
++  const [songs, setSongs] = useState<Song[]>([]);
++  const [msg, setMsg] = useState('');
++  const [busy, setBusy] = useState(false);
++  const load = () => fetch('/api/songs').then((r) => r.json()).then((d) => setSongs(d.songs ?? []));
++  useEffect(() => { void load(); }, []);
++
++  async function add(e: React.FormEvent<HTMLFormElement>) {
++    e.preventDefault();
++    const form = e.currentTarget;
++    const f = new FormData(form);
++    setBusy(true); setMsg('Mengunggah…');
++    try {
++      const cover = await uploadMedia(f.get('cover') as File);
++      const audio = await uploadMedia(f.get('audio') as File);
++      const res = await fetch('/api/songs', { method: 'POST', body: JSON.stringify({ title: f.get('title'), artist: f.get('artist'), cover: cover.file, audio: audio.file }) });
++      if (!res.ok) throw new Error((await res.json()).error);
++      form.reset(); setMsg('Lagu ditambahkan'); await load();
++    } catch (err) { setMsg((err as Error).message); }
++    setBusy(false);
++  }
++
++  return (
++    <main className="space-y-4 p-4">
++      <h1 className="text-xl font-extrabold">Kelola Lagu</h1>
++      <form onSubmit={add} className="space-y-2">
++        <input name="title" required placeholder="Judul lagu" className="input w-full" />
++        <input name="artist" required placeholder="Artis" className="input w-full" />
++        <label className="block text-sm">Cover album<input name="cover" type="file" accept="image/*" required className="block w-full" /></label>
++        <label className="block text-sm">File lagu<input name="audio" type="file" accept="audio/*" required className="block w-full" /></label>
++        <button disabled={busy} className="w-full rounded-full bg-white py-2 font-bold text-black disabled:opacity-50">Tambah lagu</button>
++        <p className="text-sm text-white/60">{msg}</p>
++      </form>
++      {songs.map((s) => (
++        <div key={s.id} className="flex items-center gap-3 rounded-2xl bg-white/[0.06] p-2">
++          <img src={mediaUrl(s.cover)} alt="" className="h-12 w-12 rounded-lg object-cover" />
++          <span className="min-w-0 flex-1 truncate text-sm"><b>{s.title}</b><br />{s.artist}</span>
++          <button onClick={() => fetch(`/api/songs?id=${s.id}`, { method: 'DELETE' }).then(load)} className="text-sm text-red-400">Hapus</button>
++        </div>
++      ))}
++    </main>
++  );
++}
+diff --git a/src/lib/music.ts b/src/lib/music.ts
+new file mode 100644
+index 0000000..3008473
+--- /dev/null
++++ b/src/lib/music.ts
+@@ -0,0 +1,27 @@
++import { once } from './once';
++import { sql } from './db';
++
++export interface Song { id: string; title: string; artist: string; cover: string; audio: string }
++/** start/dur = potongan lagu (detik, dur 0 = sampai habis), orig = suara asli video, vs/ve = potongan video. */
++export interface PostMusic extends Song { start: number; dur: number; orig: boolean; vs: number; ve: number }
++
++let ready: Promise<void> | null = null;
++export const ensureMusic = () =>
++  (ready ??= once('music-1', async () => {
++    await sql`create table if not exists songs (id text primary key, title text not null, artist text not null, cover text not null, audio text not null, created_at bigint not null)`;
++    await sql`alter table songs enable row level security`;
++    await sql`alter table posts add column if not exists music jsonb`;
++  }).catch((e) => { ready = null; throw e; }));
++
++export async function listSongs() {
++  await ensureMusic();
++  return sql<Song[]>`select id, title, artist, cover, audio from songs order by created_at desc`;
++}
++
++export async function checkMusic(raw: any): Promise<PostMusic | null> {
++  if (!raw?.id) return null;
++  const [s] = await sql<Song[]>`select id, title, artist, cover, audio from songs where id = ${String(raw.id)}`;
++  if (!s) throw new Error('Lagu tidak ditemukan');
++  const n = (v: unknown) => Math.max(0, Number(v) || 0);
++  return { ...s, start: n(raw.start), dur: n(raw.dur), orig: raw.orig === true, vs: n(raw.vs), ve: n(raw.ve) };
++}
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+index 1a4a673..3891c3d 100644
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -1,3 +1,4 @@
++import { ensureMusic, type PostMusic } from './music';
+ import { ensureSeed, sql } from './db';
+ import { ensureExtras } from './extras';
+ import type { ReactionCount } from './reactions';
+@@ -15,6 +16,7 @@ export interface PollView {
+   ended: boolean;
+ }
+ export interface PostView {
++  music?: PostMusic | null;
+   id: string;
+   space: 'feed' | 'random' | 'info';
+   album: string | null;
+@@ -115,12 +117,13 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+   if (o.ids && !o.ids.length) return [];
+   // Migrasi ringan agar fitur RANDOM PICTURE, reaksi, laporan, dan moderasi bisa dipakai pada database lama.
+   await ensureExtras();
++  await ensureMusic();
+   const isAdmin = me.role === 'admin';
+   const now = Date.now();
+   // Postingan privat hanya tampil di profil sendiri atau lewat tautan langsung milik sendiri (tidak di beranda, reels, atau profil orang lain).
+   const ownerView = (!!o.authorId && o.authorId === me.id) || !!o.id;
+   const rows = await sql<Row[]>`
+-    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.aib, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
++    select p.id, p.space, p.album, p.expires_at, p.hidden, p.private, p.funny, p.aib, p.text, p.author_id, p.created_at, p.media_type, p.media_file, p.media_w, p.media_h, p.music, ${userCols()},
+       (select count(*) from post_reports x where x.post_id = p.id)::int as report_count,
+       (select count(*) from post_likes x where x.post_id = p.id)::int as like_count,
+       exists(select 1 from post_likes x where x.post_id = p.id and x.user_id = ${me.id}) as liked,
+@@ -151,6 +154,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+     expiresAt: r.expiresAt ?? null,
+     text: r.text,
+     media: rowMedia(r),
++    music: (r.music as PostMusic | null) ?? null,
+     poll: polls.get(r.id) ?? null,
+     createdAt: r.createdAt,
+     likeCount: r.likeCount,

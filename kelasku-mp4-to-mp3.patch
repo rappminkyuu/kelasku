@@ -1,0 +1,211 @@
+diff --git a/package.json b/package.json
+index 38a1931..195c6bb 100644
+--- a/package.json
++++ b/package.json
+@@ -17,7 +17,8 @@
+     "next": "14.2.15",
+     "postgres": "^4.3.0",
+     "react": "18.3.1",
+-    "react-dom": "18.3.1"
++    "react-dom": "18.3.1",
++    "lamejs": "^1.2.1"
+   },
+   "devDependencies": {
+     "@types/node": "^20.14.0",
+diff --git a/src/components/SongAdmin.tsx b/src/components/SongAdmin.tsx
+index 5bd3300..0d4ee94 100644
+--- a/src/components/SongAdmin.tsx
++++ b/src/components/SongAdmin.tsx
+@@ -1,48 +1,105 @@
+ 'use client';
+-import { useEffect, useState } from 'react';
++import { useEffect, useRef, useState } from 'react';
++import { Music2, UploadCloud, ImagePlus, AudioLines, Trash2, Play, Pause, Film, CheckCircle2 } from 'lucide-react';
+ import { uploadMedia, mediaUrl } from '@/lib/media';
++import { videoToMp3 } from '@/lib/convert-video-audio';
+ import type { Song } from '@/lib/music';
+ 
+ export function SongAdmin() {
+   const [songs, setSongs] = useState<Song[]>([]);
+   const [msg, setMsg] = useState('');
+   const [busy, setBusy] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [audio, setAudio] = useState<File | null>(null);
++  const [sourceName, setSourceName] = useState('');
++  const [playing, setPlaying] = useState(false);
++  const [duration, setDuration] = useState(0);
++  const [converting, setConverting] = useState(false);
++  const audioRef = useRef<HTMLAudioElement>(null);
++  const [preview, setPreview] = useState('');
+   const load = () => fetch('/api/songs').then((r) => r.json()).then((d) => setSongs(d.songs ?? []));
+   useEffect(() => { void load(); }, []);
++  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
++
++  async function chooseAudio(file?: File) {
++    if (!file) return;
++    setMsg(''); setPlaying(false); setDuration(0);
++    let result = file;
++    if (file.type.startsWith('video/') || /\.mp4$/i.test(file.name)) {
++      setConverting(true); setProgress(0); setMsg('Mengambil audio dari video dan mengubah ke MP3…');
++      try { result = await videoToMp3(file, setProgress); }
++      catch (e) { setMsg((e as Error).message); setConverting(false); return; }
++      setConverting(false);
++    } else if (!file.type.startsWith('audio/')) {
++      setMsg('Pilih file audio atau video MP4.'); return;
++    }
++    if (preview) URL.revokeObjectURL(preview);
++    setAudio(result); setSourceName(file.name); setPreview(URL.createObjectURL(result)); setMsg('File siap. Dengarkan dulu sebelum disimpan.');
++  }
+ 
+   async function add(e: React.FormEvent<HTMLFormElement>) {
+     e.preventDefault();
+-    const form = e.currentTarget;
+-    const f = new FormData(form);
+-    setBusy(true); setMsg('Mengunggah…');
++    if (!audio) { setMsg('Pilih file audio atau video MP4 terlebih dahulu.'); return; }
++    const form = e.currentTarget; const f = new FormData(form);
++    setBusy(true); setProgress(0); setMsg('Mengunggah cover album…');
+     try {
+-      const cover = await uploadMedia(f.get('cover') as File);
+-      const audio = await uploadMedia(f.get('audio') as File);
+-      const res = await fetch('/api/songs', { method: 'POST', body: JSON.stringify({ title: f.get('title'), artist: f.get('artist'), cover: cover.file, audio: audio.file }) });
+-      if (!res.ok) throw new Error((await res.json()).error);
+-      form.reset(); setMsg('Lagu ditambahkan'); await load();
++      const coverFile = f.get('cover') as File;
++      if (!coverFile?.size) throw new Error('Cover album wajib dipilih.');
++      const cover = await uploadMedia(coverFile);
++      setMsg('Mengunggah lagu MP3…');
++      const uploaded = await uploadMedia(audio, (p) => setProgress(p));
++      const res = await fetch('/api/songs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: f.get('title'), artist: f.get('artist'), cover: cover.file, audio: uploaded.file }) });
++      const data = await res.json();
++      if (!res.ok) throw new Error(data.error ?? 'Gagal menyimpan lagu.');
++      form.reset(); setAudio(null); setSourceName(''); setDuration(0); setPlaying(false);
++      if (preview) URL.revokeObjectURL(preview); setPreview(''); setMsg('Lagu berhasil ditambahkan ke perpustakaan.'); await load();
+     } catch (err) { setMsg((err as Error).message); }
+-    setBusy(false);
++    finally { setBusy(false); }
+   }
+ 
++  const togglePreview = () => {
++    if (!audioRef.current) return;
++    if (playing) audioRef.current.pause(); else void audioRef.current.play();
++    setPlaying(!playing);
++  };
++
+   return (
+-    <main className="space-y-4 p-4">
+-      <h1 className="text-xl font-extrabold">Kelola Lagu</h1>
+-      <form onSubmit={add} className="space-y-2">
+-        <input name="title" required placeholder="Judul lagu" className="input w-full" />
+-        <input name="artist" required placeholder="Artis" className="input w-full" />
+-        <label className="block text-sm">Cover album<input name="cover" type="file" accept="image/*" required className="block w-full" /></label>
+-        <label className="block text-sm">File lagu<input name="audio" type="file" accept="audio/*" required className="block w-full" /></label>
+-        <button disabled={busy} className="w-full rounded-full bg-white py-2 font-bold text-black disabled:opacity-50">Tambah lagu</button>
+-        <p className="text-sm text-white/60">{msg}</p>
+-      </form>
+-      {songs.map((s) => (
+-        <div key={s.id} className="flex items-center gap-3 rounded-2xl bg-white/[0.06] p-2">
+-          <img src={mediaUrl(s.cover)} alt="" className="h-12 w-12 rounded-lg object-cover" />
+-          <span className="min-w-0 flex-1 truncate text-sm"><b>{s.title}</b><br />{s.artist}</span>
+-          <button onClick={() => fetch(`/api/songs?id=${s.id}`, { method: 'DELETE' }).then(load)} className="text-sm text-red-400">Hapus</button>
++    <main className="mx-auto min-h-screen w-full max-w-2xl space-y-6 px-4 py-7 text-white">
++      <header className="flex items-center gap-3">
++        <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-600 shadow-lg shadow-violet-950/40"><Music2 size={23}/></div>
++        <div><p className="text-xs font-bold uppercase tracking-[.2em] text-violet-300">KELASKU · ADMIN</p><h1 className="text-2xl font-black tracking-tight">Perpustakaan Lagu</h1><p className="text-sm text-white/50">Tambah musik untuk dipakai saat membuat postingan.</p></div>
++      </header>
++
++      <form onSubmit={add} className="overflow-hidden rounded-[28px] border border-white/10 bg-[#171522] shadow-2xl shadow-black/20">
++        <div className="border-b border-white/10 px-5 py-4"><h2 className="font-bold">Tambah lagu baru</h2><p className="mt-1 text-xs text-white/45">Audio biasa atau ambil suara dari video MP4.</p></div>
++        <div className="space-y-4 p-5">
++          <div className="grid gap-3 sm:grid-cols-2">
++            <label className="space-y-1.5 text-xs font-semibold text-white/60">JUDUL LAGU<input name="title" required maxLength={100} placeholder="Contoh: Sampai Jadi Debu" className="w-full rounded-xl border border-white/10 bg-white/[.06] px-3 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-violet-400" /></label>
++            <label className="space-y-1.5 text-xs font-semibold text-white/60">ARTIS / PEMILIK<input name="artist" required maxLength={100} placeholder="Nama penyanyi" className="w-full rounded-xl border border-white/10 bg-white/[.06] px-3 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-violet-400" /></label>
++          </div>
++          <label className="block cursor-pointer rounded-2xl border border-dashed border-violet-300/30 bg-violet-400/[.06] p-4 transition hover:border-violet-300/70 hover:bg-violet-400/10">
++            <span className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-400/15 text-violet-200"><ImagePlus size={21}/></span><span className="min-w-0 flex-1"><b className="block text-sm">Cover album</b><small className="text-white/45">Pilih gambar JPG, PNG, atau WebP</small></span><UploadCloud size={19} className="text-white/50"/></span>
++            <input name="cover" type="file" accept="image/*" required className="mt-3 block w-full text-xs text-white/55 file:mr-3 file:rounded-full file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white" />
++          </label>
++          <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
++            <div className="mb-3 flex items-center gap-2"><AudioLines size={18} className="text-violet-300"/><b className="text-sm">File musik</b></div>
++            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[.04] p-3 hover:bg-white/[.08]">
++              <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10"><Film size={19}/></span><span className="min-w-0 flex-1"><b className="block text-sm">Pilih audio atau video MP4</b><small className="text-xs text-white/45">Video akan diambil audionya lalu dikonversi ke MP3</small></span><UploadCloud size={18} className="text-violet-200"/>
++              <input type="file" accept="audio/*,video/mp4,.mp4" className="hidden" disabled={busy || converting} onChange={(e) => void chooseAudio(e.target.files?.[0])}/>
++            </label>
++            {sourceName && <p className="mt-2 truncate text-xs text-white/45">Sumber: {sourceName}</p>}
++            {converting && <div className="mt-3"><div className="mb-1 flex justify-between text-xs text-white/55"><span>Konversi MP3</span><span>{Math.round(progress * 100)}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-violet-400 transition-all" style={{ width: `${progress * 100}%` }}/></div></div>}
++            {audio && preview && <div className="mt-3 flex items-center gap-3 rounded-xl bg-white/[.06] p-3"><button type="button" onClick={togglePreview} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-violet-500 text-white">{playing ? <Pause size={17}/> : <Play size={17} fill="currentColor"/>}</button><div className="min-w-0 flex-1"><b className="block text-sm">{audio.name}</b><small className="text-xs text-emerald-300">MP3 siap · {(audio.size / 1024 / 1024).toFixed(1)} MB{duration ? ` · ${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}` : ''}</small></div><CheckCircle2 size={18} className="text-emerald-400"/><audio ref={audioRef} src={preview} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} onEnded={() => setPlaying(false)} className="hidden"/></div>}
++          </div>
++          <button type="submit" disabled={busy || converting || !audio} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 py-3.5 text-sm font-extrabold shadow-lg shadow-violet-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"><Music2 size={17}/>{busy ? 'Menyimpan lagu…' : 'Simpan ke perpustakaan'}</button>
++          {msg && <p className="text-center text-xs text-white/60">{msg}</p>}
+         </div>
+-      ))}
++      </form>
++
++      <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-extrabold">Lagu tersimpan</h2><span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/60">{songs.length} lagu</span></div>
++        {!songs.length && <div className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-sm text-white/40">Belum ada lagu. Tambahkan lagu pertamamu di atas.</div>}
++        {songs.map((s) => <div key={s.id} className="flex items-center gap-3 rounded-2xl border border-white/[.07] bg-white/[.04] p-3"><img src={mediaUrl(s.cover)} alt="" className="h-12 w-12 rounded-xl object-cover"/><span className="min-w-0 flex-1 truncate text-sm"><b className="block truncate">{s.title}</b><small className="text-white/45">{s.artist}</small></span><button type="button" aria-label={`Hapus ${s.title}`} onClick={async () => { if (!confirm(`Hapus lagu “${s.title}” dari perpustakaan?`)) return; const r = await fetch(`/api/songs?id=${s.id}`, { method: 'DELETE' }); if (r.ok) await load(); }} className="grid h-9 w-9 place-items-center rounded-full text-white/40 hover:bg-red-500/10 hover:text-red-300"><Trash2 size={16}/></button></div>)}
++      </section>
+     </main>
+   );
+ }
+diff --git a/src/lib/convert-video-audio.ts b/src/lib/convert-video-audio.ts
+new file mode 100644
+index 0000000..c9227e4
+--- /dev/null
++++ b/src/lib/convert-video-audio.ts
+@@ -0,0 +1,42 @@
++/** Decode audio from a local video and encode it as MP3 in the browser. */
++export async function videoToMp3(file: File, onProgress?: (value: number) => void): Promise<File> {
++  if (!file.type.startsWith('video/') && !/\.mp4$/i.test(file.name)) {
++    throw new Error('Pilih video MP4 terlebih dahulu.');
++  }
++  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
++  if (!AudioContextClass) throw new Error('Browser ini belum mendukung konversi audio.');
++  const context: AudioContext = new AudioContextClass();
++  try {
++    const decoded = await context.decodeAudioData(await file.arrayBuffer());
++    const lame = await import('lamejs');
++    const channels = Math.min(2, decoded.numberOfChannels);
++    const sampleRate = decoded.sampleRate;
++    const encoder = new lame.Mp3Encoder(channels, sampleRate, 192);
++    const left = decoded.getChannelData(0);
++    const right = channels > 1 ? decoded.getChannelData(1) : left;
++    const block = 1152;
++    const chunks: Uint8Array[] = [];
++    const toInt16 = (data: Float32Array, start: number, end: number) => {
++      const out = new Int16Array(end - start);
++      for (let i = start; i < end; i++) {
++        const s = Math.max(-1, Math.min(1, data[i]));
++        out[i - start] = s < 0 ? s * 32768 : s * 32767;
++      }
++      return out;
++    };
++    for (let i = 0; i < left.length; i += block) {
++      const end = Math.min(i + block, left.length);
++      const mp3 = channels > 1
++        ? encoder.encodeBuffer(toInt16(left, i, end), toInt16(right, i, end))
++        : encoder.encodeBuffer(toInt16(left, i, end));
++      if (mp3.length) chunks.push(new Uint8Array(mp3));
++      if (i % (block * 80) === 0) onProgress?.(Math.min(0.95, i / left.length));
++    }
++    const tail = encoder.flush();
++    if (tail.length) chunks.push(new Uint8Array(tail));
++    onProgress?.(1);
++    return new File(chunks, `${file.name.replace(/\.[^.]+$/, '') || 'lagu'}.mp3`, { type: 'audio/mpeg' });
++  } finally {
++    await context.close().catch(() => undefined);
++  }
++}
+diff --git a/src/types/lamejs.d.ts b/src/types/lamejs.d.ts
+new file mode 100644
+index 0000000..325fd4e
+--- /dev/null
++++ b/src/types/lamejs.d.ts
+@@ -0,0 +1,7 @@
++declare module 'lamejs' {
++  export class Mp3Encoder {
++    constructor(channels: number, sampleRate: number, kbps: number);
++    encodeBuffer(left: Int16Array, right?: Int16Array): Int8Array;
++    flush(): Int8Array;
++  }
++}
