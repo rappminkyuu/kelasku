@@ -1,0 +1,337 @@
+diff --git a/src/app/reels/page.tsx b/src/app/reels/page.tsx
+index cc4539e..c073510 100644
+--- a/src/app/reels/page.tsx
++++ b/src/app/reels/page.tsx
+@@ -12,7 +12,8 @@ export default async function ReelsPage({ searchParams }: { searchParams: { v?:
+   // Reel yang dibagikan tapi sudah lama: tetap ditampilkan di urutan pertama.
+   if (v && !reels.some((r) => r.id === v)) {
+     const data = await getPost(me, v);
+-    if (data?.post.media?.type === 'video') reels.unshift(data.post);
++    const p = data?.post;
++    if (p?.media?.type === 'video' || (p?.media?.type === 'image' && p.music)) reels.unshift(p);
+   }
+   return <ReelsFeed me={me} reels={reels} following={Array.from(following)} startId={v} startCommentId={c} />;
+ }
+\ No newline at end of file
+diff --git a/src/app/s/[id]/page.tsx b/src/app/s/[id]/page.tsx
+index d3b00af..4aeaa6f 100644
+--- a/src/app/s/[id]/page.tsx
++++ b/src/app/s/[id]/page.tsx
+@@ -2,19 +2,21 @@ import type { Metadata } from 'next';
+ import { headers } from 'next/headers';
+ import { cache } from 'react';
+ import { sql } from '@/lib/db';
++import { ensureMusic } from '@/lib/music';
+ import { ensureExtras } from '@/lib/extras';
+ import { r2Url } from '@/lib/media';
+ import { GoNow } from './GoNow';
+ 
+ export const dynamic = 'force-dynamic';
+ 
+-interface Shared { id: string; space: string; text: string; mediaType: string | null; mediaFile: string | null; mediaW: number | null; mediaH: number | null; name: string | null }
++interface Shared { id: string; space: string; text: string; mediaType: string | null; mediaFile: string | null; mediaW: number | null; mediaH: number | null; name: string | null; hasMusic?: boolean }
+ 
+ const load = cache(async (id: string): Promise<Shared | null> => {
+   try {
+     await ensureExtras();
++    await ensureMusic();
+     const [p] = await sql<Shared[]>`
+-      select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name
++      select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name, (p.music is not null) as has_music
+       from posts p left join users u on u.id = p.author_id
+       where p.id = ${id} and not p.hidden and not p.private and (p.expires_at is null or p.expires_at > ${Date.now()})`;
+     if (p) return p;
+@@ -88,7 +90,7 @@ export async function generateMetadata({ params }: { params: { id: string } }):
+ 
+ export default async function SharePage({ params }: { params: { id: string } }) {
+   const p = await load(params.id);
+-  const href = p?.space === 'film' ? `/film/${params.id}` : p?.space === 'galeri' ? `/galeri/${params.id}` : p?.mediaType === 'video' ? `/reels?v=${params.id}` : `/post/${params.id}`;
++  const href = p?.space === 'film' ? `/film/${params.id}` : p?.space === 'galeri' ? `/galeri/${params.id}` : p?.mediaType === 'video' || (p?.mediaType === 'image' && p.hasMusic) ? `/reels?v=${params.id}` : `/post/${params.id}`;
+   return (
+     <main className="grid min-h-[60vh] place-items-center px-6 text-center">
+       <GoNow href={href} />
+diff --git a/src/components/Composer.tsx b/src/components/Composer.tsx
+index bfe6fa3..fdfc88c 100644
+--- a/src/components/Composer.tsx
++++ b/src/components/Composer.tsx
+@@ -90,7 +90,7 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
+           className="w-full resize-none bg-transparent pt-2 text-xl outline-none placeholder:text-white/40"
+         />
+ 
+-        {preview && file && (
++        {preview && file && !music && (
+           <div className="relative mb-3">
+             {file.type.startsWith('video/')
+               ? <video src={preview} controls playsInline className="max-h-96 w-full rounded-2xl border border-white/10 bg-black object-contain" />
+@@ -102,7 +102,7 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
+           </div>
+         )}
+ 
+-        {file && preview && !announce && <MusicPicker file={file} preview={preview} value={music} onChange={setMusic} />}
++        {file && preview && !announce && <MusicPicker file={file} preview={preview} value={music} onChange={setMusic} onRemove={clearFile} disabled={busy} />}
+ 
+         {pollOn && (
+           <div className="mb-3 space-y-2 rounded-2xl border border-white/15 p-3">
+diff --git a/src/components/MusicPicker.tsx b/src/components/MusicPicker.tsx
+index 1e8d904..46ac834 100644
+--- a/src/components/MusicPicker.tsx
++++ b/src/components/MusicPicker.tsx
+@@ -1,10 +1,11 @@
+ 'use client';
++import { X } from 'lucide-react';
+ import { useEffect, useState } from 'react';
+ import type { PostMusic, Song } from '@/lib/music';
+ import { mediaUrl } from '@/lib/media';
+ import { MusicPlayer } from './MusicPlayer';
+ 
+-export function MusicPicker({ file, preview, value, onChange }: { file: File; preview: string; value: PostMusic | null; onChange: (m: PostMusic | null) => void }) {
++export function MusicPicker({ file, preview, value, onChange, onRemove, disabled }: { file: File; preview: string; value: PostMusic | null; onChange: (m: PostMusic | null) => void; onRemove: () => void; disabled?: boolean }) {
+   const isVideo = file.type.startsWith('video/');
+   const [songs, setSongs] = useState<Song[] | null>(null);
+   const [q, setQ] = useState('');
+@@ -47,9 +48,14 @@ export function MusicPicker({ file, preview, value, onChange }: { file: File; pr
+   return (
+     <div className="mb-3 space-y-2">
+       <audio src={mediaUrl(value.audio)} preload="metadata" onLoadedMetadata={(e) => setLen(e.currentTarget.duration)} />
+-      <MusicPlayer key={`${value.id}-${value.start}-${value.dur}-${value.vs}-${value.ve}-${value.orig}`} music={value} videoSrc={isVideo ? preview : undefined}>
+-        <img src={preview} alt="" className="max-h-96 w-full object-contain" />
+-      </MusicPlayer>
++      <div className="relative">
++        <MusicPlayer key={`${value.id}-${value.start}-${value.dur}-${value.vs}-${value.ve}-${value.orig}`} music={value} videoSrc={isVideo ? preview : undefined}>
++          <img src={preview} alt="Pratinjau" className="max-h-96 w-full bg-black object-contain" />
++        </MusicPlayer>
++        <button type="button" onClick={onRemove} disabled={disabled} aria-label="Hapus lampiran" className="absolute right-2 top-5 grid h-8 w-8 place-items-center rounded-full bg-black/70 backdrop-blur hover:bg-black">
++          <X size={16} />
++        </button>
++      </div>
+       {range('Lagu mulai dari', value.start, Math.max(0, len - 1), (start) => set({ start }))}
+       {!isVideo && (
+         <div className="flex flex-wrap gap-2 text-sm">
+diff --git a/src/components/PostCard.tsx b/src/components/PostCard.tsx
+index 73ca5f8..fb009ee 100644
+--- a/src/components/PostCard.tsx
++++ b/src/components/PostCard.tsx
+@@ -128,7 +128,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
+       openHref={!detail && post.media.type === 'image' ? `/post/${post.id}` : undefined}
+       reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
+   const media = post.music && post.media
+-    ? <ViewTrack postId={post.id}><MusicPlayer music={post.music} videoSrc={post.media.type === 'video' ? mediaUrl(post.media.file) : undefined}><MediaView media={post.media} /></MusicPlayer></ViewTrack>
++    ? <ViewTrack postId={post.id}><MusicPlayer music={post.music} videoSrc={post.media.type === 'video' ? mediaUrl(post.media.file) : undefined}><MediaView media={post.media} openHref={post.media.type === 'image' ? `/reels?v=${post.id}` : undefined} /></MusicPlayer></ViewTrack>
+     : plain;
+   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
+ 
+diff --git a/src/components/ReelsFeed.tsx b/src/components/ReelsFeed.tsx
+index 481e270..4d39680 100644
+--- a/src/components/ReelsFeed.tsx
++++ b/src/components/ReelsFeed.tsx
+@@ -1,5 +1,5 @@
+ 'use client';
+-import { Check, Heart, MessageCircle, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
++import { Check, Heart, MessageCircle, Music2, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
+ import Link from 'next/link';
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ import { trackView } from '@/lib/trackView';
+@@ -59,6 +59,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+ }) {
+   const box = useRef<HTMLElement>(null);
+   const video = useRef<HTMLVideoElement>(null);
++  const audio = useRef<HTMLAudioElement>(null);
+   const bar = useRef<HTMLDivElement>(null);
+   const likeIcon = useRef<HTMLSpanElement>(null);
+   const lastTap = useRef(0);
+@@ -75,6 +76,9 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+   const [copied, setCopied] = useState(false);
+ 
+   const media = post.media!;
++  const music = post.music;
++  const photo = media.type === 'image';
++  const vs = music?.vs ?? 0;
+   const canFollow = me.role !== 'guest' && post.author.id !== me.id && post.author.id !== 'gone';
+ 
+   // Reel yang sedang di layar = yang diputar.
+@@ -86,28 +90,54 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+     return () => io.disconnect();
+   }, [index, setActive]);
+ 
++  // Browser menolak suara otomatis: putar lagu tanpa suara dulu.
++  function playMusic() {
++    const a = audio.current;
++    if (!a) return;
++    a.play().catch((err) => {
++      if (err?.name !== 'NotAllowedError') return;
++      if (!a.muted) {
++        onBlocked();
++        a.muted = true;
++        a.play().catch(() => photo && setPaused(true));
++      } else if (photo) setPaused(true);
++    });
++  }
++
+   useEffect(() => {
+     const v = video.current;
+-    if (!v) return;
++    const a = audio.current;
+     if (isActive) {
+       setPaused(false);
+       // Coba putar dengan suara. Kalau browser menolak (belum ada interaksi), putar tanpa suara
+       // dan suara otomatis menyala begitu pengguna menyentuh layar.
+-      v.play().catch(() => {
++      v?.play().catch(() => {
+         if (!v.muted) {
+           onBlocked();
+           v.muted = true;
+           v.play().catch(() => setPaused(true));
+         } else setPaused(true);
+       });
++      if (a && music) {
++        a.currentTime = music.start;
++        playMusic();
++      }
+     } else {
+-      v.pause();
+-      v.currentTime = 0;
++      a?.pause();
++      if (v) {
++        v.pause();
++        v.currentTime = vs;
++      }
+     }
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [isActive, near]);
+ 
+-  useEffect(() => { if (video.current) video.current.muted = muted; }, [muted, near]);
++  // Video berlagu: suara aslinya hanya diputar kalau pembuatnya memilih begitu.
++  const videoMuted = muted || (!!music && !music.orig);
++  useEffect(() => {
++    if (video.current) video.current.muted = videoMuted;
++    if (audio.current) audio.current.muted = muted;
++  }, [muted, videoMuted, near]);
+   // Reel dihitung ditonton kalau tampil di layar ±1 detik.
+   useEffect(() => {
+     if (!isActive || me.role === 'guest') return;
+@@ -117,9 +147,38 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+   useEffect(() => () => clearTimeout(timer.current), []);
+ 
+   function togglePlay() {
++    const el = photo ? audio.current : video.current;
++    if (!el) return;
++    if (!el.paused) { el.pause(); setPaused(true); return; }
++    if (photo) playMusic();
++    else void el.play();
++    setPaused(false);
++  }
++
++  const progress = (n: number) => { if (bar.current) bar.current.style.transform = `scaleX(${Math.min(1, Math.max(0, n || 0))})`; };
++
++  // Video: ikuti potongan video, dan posisi lagu mengikuti posisi video.
++  function onVideoTime() {
+     const v = video.current;
+-    if (!v) return;
+-    if (v.paused) { void v.play(); setPaused(false); } else { v.pause(); setPaused(true); }
++    if (!v || !v.duration) return;
++    if (!music) return progress(v.currentTime / v.duration);
++    if ((music.ve && v.currentTime >= music.ve) || v.currentTime < vs - 0.3) { v.currentTime = vs; return; }
++    progress((v.currentTime - vs) / ((music.ve || v.duration) - vs));
++    const a = audio.current;
++    if (!a || !isActive) return;
++    const t = music.start + Math.max(0, v.currentTime - vs);
++    if (a.duration && t >= a.duration) return a.pause();
++    if (Math.abs(a.currentTime - t) > 0.4) a.currentTime = t;
++    if (!v.paused && a.paused) playMusic();
++  }
++
++  // Foto: ulangi potongan lagu yang dipilih.
++  function onPhotoTime() {
++    const a = audio.current;
++    if (!a || !music || !a.duration) return;
++    const end = music.dur ? Math.min(music.start + music.dur, a.duration) : a.duration;
++    if (a.currentTime >= end - 0.1) a.currentTime = music.start;
++    progress((a.currentTime - music.start) / (end - music.start));
+   }
+ 
+   async function like(force?: boolean) {
+@@ -187,20 +246,31 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+ 
+   return (
+     <section ref={box} className="relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black">
+-      {near && (
++      {near && (photo ? (
++        // eslint-disable-next-line @next/next/no-img-element
++        <img src={mediaUrl(media.file)} alt="" className="absolute inset-0 h-full w-full bg-black object-contain" />
++      ) : (
+         <video
+           ref={video}
+-          src={`${mediaUrl(media.file)}#t=0.1`}
++          src={`${mediaUrl(media.file)}#t=${vs || 0.1}`}
+           loop
+-          muted={muted}
++          muted={videoMuted}
+           playsInline
+           preload={isActive ? 'auto' : 'metadata'}
+-          onTimeUpdate={(e) => {
+-            const v = e.currentTarget;
+-            if (bar.current && v.duration) bar.current.style.transform = `scaleX(${v.currentTime / v.duration})`;
+-          }}
++          onTimeUpdate={onVideoTime}
++          onPause={() => audio.current?.pause()}
+           className="absolute inset-0 h-full w-full bg-black object-contain"
+         />
++      ))}
++      {near && music && (
++        <audio
++          ref={audio}
++          src={mediaUrl(music.audio)}
++          muted={muted}
++          preload={isActive ? 'auto' : 'metadata'}
++          onTimeUpdate={photo ? onPhotoTime : undefined}
++          onEnded={photo ? () => { audio.current!.currentTime = music.start; playMusic(); } : undefined}
++        />
+       )}
+ 
+       <div onClick={onTap} className="absolute inset-0 z-[1]" aria-label="Ketuk untuk jeda, ketuk dua kali untuk suka" />
+@@ -245,6 +315,12 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
+             </div>
+             {canFollow && !followed && <FollowButton userId={post.author.id} following={false} size="sm" />}
+           </div>
++          {music && (
++            <p className={`mt-2 flex items-center gap-1.5 text-[13px] font-semibold text-white ${SHADOW}`}>
++              <Music2 size={14} className="shrink-0" />
++              <span className="truncate">{music.title} · {music.artist}</span>
++            </p>
++          )}
+           {post.text && (
+             <button
+               onClick={() => setOpen((o) => !o)}
+@@ -321,8 +397,8 @@ export function ReelsFeed({ me, reels, following, startId, startCommentId }: {
+       {reels.length === 0 ? (
+         <div className="flex h-full flex-col items-center justify-center px-8 text-center">
+           <p className="text-xl font-extrabold">Belum ada Reels</p>
+-          <p className="mb-6 mt-2 max-w-xs text-white/60">Setiap video yang diposting otomatis tampil di sini.</p>
+-          {me.role !== 'guest' && <Link href="/compose" className="btn btn-primary">Upload video</Link>}
++          <p className="mb-6 mt-2 max-w-xs text-white/60">Setiap video atau foto berlagu otomatis tampil di sini.</p>
++          {me.role !== 'guest' && <Link href="/compose" className="btn btn-primary">Buat postingan</Link>}
+         </div>
+       ) : (
+         <div ref={scroller} className="h-full snap-y snap-mandatory overflow-y-scroll overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+diff --git a/src/lib/queries.ts b/src/lib/queries.ts
+index 3891c3d..a900ca7 100644
+--- a/src/lib/queries.ts
++++ b/src/lib/queries.ts
+@@ -137,7 +137,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string;
+       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
+       ${o.id ? sql`and p.id = ${o.id}` : sql``}
+       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
+-      ${o.video ? sql`and p.media_type = 'video'` : sql``}
++      ${o.video ? sql`and (p.media_type = 'video' or (p.media_type = 'image' and p.music is not null))` : sql``}
+       ${o.memory ? sql`and p.created_at < ${o.memory.before} and to_char(to_timestamp((p.created_at + 25200000) / 1000.0) at time zone 'UTC', 'MM-DD') = ${o.memory.mmdd}` : sql``}
+       ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
+     order by p.created_at desc limit ${o.limit ?? 100}`;
+@@ -229,7 +229,7 @@ export const listMemoryPosts = (me: PublicUser, memory: { mmdd: string; before:
+ export const listAnnouncements = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'info', limit });
+ export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
+ 
+-/** Reels = semua postingan yang berisi video, terbaru dulu. */
++/** Reels = semua postingan video, plus foto yang diberi lagu, terbaru dulu. */
+ export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
+ 
+ export const listComments = (me: PublicUser, postId: string) => selectComments(me, { postId });

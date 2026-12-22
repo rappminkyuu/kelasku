@@ -337,3 +337,7 @@ create table if not exists message_hidden (
 );
 create index if not exists message_hidden_user_idx on message_hidden (user_id);
 alter table message_hidden enable row level security;
+
+-- Arsip story yang dihapus + lagu di story
+alter table stories add column if not exists deleted_at bigint;
+alter table stories add column if not exists music jsonb;

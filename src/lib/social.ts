@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from 'crypto';
+import { ensureStories } from './storiesDb';
 import { appSecret } from './auth';
 import { ensureChatExtras } from './chatExtras';
 import { sql } from './db';
@@ -286,6 +287,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
     where c.id = ${chatId}`;
   if (!chat) return null;
+  await ensureStories();
   const [members, rows, live] = await Promise.all([
     sql<Row[]>`select ${userCols()} from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId} order by cm.joined_at`,
     sql<Row[]>`
@@ -298,7 +300,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
       left join users u on u.id = m.sender_id
       left join messages rm on rm.id = m.reply_to
       left join users ru on ru.id = rm.sender_id
-      left join stories st on st.id = m.story_id and st.created_at > ${Date.now() - 86_400_000}
+      left join stories st on st.id = m.story_id and st.created_at > ${Date.now() - 86_400_000} and st.deleted_at is null
       where m.chat_id = ${chatId} and m.created_at >= ${Math.max(after, chat.joinedAt)}
         and not exists (select 1 from message_hidden h where h.message_id = m.id and h.user_id = ${meId})
       order by m.created_at desc limit 300`,

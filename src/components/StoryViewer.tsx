@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { AtSign, Check, Eye, Heart, Plus, SendHorizonal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { AtSign, Check, Eye, Heart, Music2, Plus, SendHorizonal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -39,6 +39,7 @@ export function StoryViewer({
   const [sending, setSending] = useState(false);
   const skipTap = useRef(false); // ketukan untuk menutup keyboard tidak boleh ganti story
   const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
   const pausedRef = useRef(false);
   const downAt = useRef(0);
   const s = list[i];
@@ -73,10 +74,11 @@ export function StoryViewer({
     let raf = 0;
     let last = performance.now();
     let acc = 0;
+    const ms = s.music ? (s.music.dur || 15) * 1000 : PHOTO_MS;
     const tick = (t: number) => {
       if (!pausedRef.current) acc += t - last;
       last = t;
-      const p = Math.min(1, acc / PHOTO_MS);
+      const p = Math.min(1, acc / ms);
       setProgress(p);
       if (p >= 1) return nextRef.current();
       raf = requestAnimationFrame(tick);
@@ -92,6 +94,25 @@ export function StoryViewer({
     if (paused) return v.pause();
     v.play().catch(() => { setMuted(true); v.muted = true; v.play().catch(() => {}); });
   }, [s?.id, paused]);
+
+  // Lagu di story foto: mulai dari potongan yang dipilih, ikut jeda saat ditahan.
+  useEffect(() => {
+    const a = audio.current;
+    if (!a || !s?.music) return;
+    if (paused) return a.pause();
+    a.play().catch((e) => {
+      if (e?.name !== 'NotAllowedError') return;
+      setMuted(true); a.muted = true; a.play().catch(() => {});
+    });
+  }, [s?.id, paused]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function toggleSound() {
+    const m = !muted;
+    setMuted(m);
+    if (video.current) video.current.muted = m;
+    const a = audio.current;
+    if (a) { a.muted = m; if (!m && !paused) void a.play().catch(() => {}); }
+  }
 
   async function react(emoji: string) {
     if (!s || isOwner || me.role === 'guest') return;
@@ -167,11 +188,20 @@ export function StoryViewer({
   }
 
   async function remove() {
-    if (!(await confirmBox(archive ? 'Hapus story ini dari arsip? Tidak bisa dikembalikan.' : 'Hapus story ini?'))) return;
+    const toArchive = isOwner && s.active;
+    const ask = toArchive ? 'Hapus story ini? Story tetap tersimpan di arsipmu.' : 'Hapus story ini selamanya? Tidak bisa dikembalikan.';
+    if (!(await confirmBox(ask))) return;
     setHeld(true);
     const res = await fetch(`/api/stories/${s.id}`, { method: 'DELETE' }).catch(() => null);
     setHeld(false);
     if (!res?.ok) return;
+    const d = (await res.json().catch(() => null)) as { result?: string } | null;
+    // Di arsip, story yang baru dihapus tetap tampil dengan tanda "dihapus".
+    if (archive && d?.result === 'archived') {
+      patch(s.id, (x) => ({ ...x, active: false, deleted: true }));
+      router.refresh();
+      return;
+    }
     const rest = list.filter((x) => x.id !== s.id);
     if (!rest.length) return finish();
     setList(rest);
@@ -216,6 +246,17 @@ export function StoryViewer({
               onEnded={next}
               className={mediaCls}
             />}
+        {s.music && (
+          <audio
+            key={`a-${s.id}`}
+            ref={audio}
+            src={mediaUrl(s.music.audio)}
+            muted={muted}
+            preload="auto"
+            onLoadedMetadata={(e) => { e.currentTarget.currentTime = s.music!.start; }}
+            onEnded={(e) => { const a = e.currentTarget; a.currentTime = s.music!.start; void a.play().catch(() => {}); }}
+          />
+        )}
       </div>
 
       {/* Lapisan ketuk: kiri = sebelumnya, kanan = berikutnya, tahan = jeda */}
@@ -234,11 +275,11 @@ export function StoryViewer({
           <div className="min-w-0 flex-1 leading-tight">
             <UserName user={owner} className="text-[15px] font-bold" badge={14} />
             <p className="text-[12px] text-white/70" suppressHydrationWarning>
-              {timeAgo(s.createdAt)}{archive && !s.active ? ' · berakhir' : ''}
+              {timeAgo(s.createdAt)}{archive && !s.active ? (s.deleted ? ' · dihapus' : ' · berakhir') : ''}
             </p>
           </div>
-          {s.media.type === 'video' && (
-            <button onClick={() => { setMuted((m) => !m); if (video.current) video.current.muted = !muted; }} aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">
+          {(s.media.type === 'video' || s.music) && (
+            <button onClick={toggleSound} aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">
               {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
             </button>
           )}
@@ -273,6 +314,14 @@ export function StoryViewer({
               <Link key={m.id} href={`/u/${m.id}`} className="rounded-lg bg-white px-2.5 py-1 text-[14px] font-extrabold text-black shadow-lg transition active:scale-95">{handleOf(m)}</Link>
             ))}
             {isOwner && s.mentionsHidden && <span className="text-[12px] font-semibold text-white/80">disembunyikan dari orang lain</span>}
+          </div>
+        )}
+        {s.music && (
+          <div className="flex max-w-full items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3.5 text-[13px] font-bold backdrop-blur">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={mediaUrl(s.music.cover)} alt="" className="h-7 w-7 rounded-full object-cover" />
+            <Music2 size={14} className="shrink-0" />
+            <span className="truncate">{s.music.title} · {s.music.artist}</span>
           </div>
         )}
         {s.text && <p className="pointer-events-auto max-w-full whitespace-pre-wrap break-words text-center text-[16px] font-semibold leading-snug drop-shadow"><RichText text={s.text} /></p>}

@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { handleOf } from '@/lib/format';
 import { shrinkImage } from '@/lib/image';
 import { uploadMedia } from '@/lib/media';
+import type { PostMusic } from '@/lib/music';
 import { Avatar } from './Avatar';
+import { StoryMusic } from './StoryMusic';
 
 interface Person { id: string; name: string; role: string; avatar: string | null }
 const MAX_MENTIONS = 10;
@@ -17,6 +19,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [text, setText] = useState('');
+  const [music, setMusic] = useState<PostMusic | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
@@ -26,6 +29,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
+    setMusic(null);
     if (!file) return setUrl(null);
     const u = URL.createObjectURL(file);
     setUrl(u);
@@ -65,7 +69,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
       const res = await fetch('/api/stories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, media, mentions: picked.map((p) => p.id) }),
+        body: JSON.stringify({ text, media, mentions: picked.map((p) => p.id), music }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal mengirim story');
       router.push('/');
@@ -141,6 +145,8 @@ export function NewStoryForm({ meId }: { meId: string }) {
               ))}
             </ul>
           )}
+
+          {file && !video && <StoryMusic value={music} onChange={setMusic} disabled={busy} />}
 
           <div className="flex items-end gap-2">
             <textarea

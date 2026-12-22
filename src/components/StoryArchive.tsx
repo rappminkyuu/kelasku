@@ -25,7 +25,7 @@ export function StoryArchive({ stories, me }: { stories: StoryItem[]; me: Public
         <div className="flex flex-col items-center px-8 py-20 text-center text-white/50">
           <Archive size={30} className="mb-3" />
           <p className="font-semibold text-white/70">Belum ada story</p>
-          <p className="mt-1 text-sm">Story yang kamu buat akan tersimpan di sini setelah 24 jam.</p>
+          <p className="mt-1 text-sm">Story yang kamu buat akan tersimpan di sini, termasuk yang kamu hapus sebelum 24 jam.</p>
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-0.5 p-0.5">
@@ -42,6 +42,7 @@ export function StoryArchive({ stories, me }: { stories: StoryItem[]; me: Public
               <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/70 to-transparent p-1.5 text-[11px] font-bold">
                 <span className="flex items-center gap-1"><Eye size={12} /> {s.viewCount}</span>
                 <span className="flex items-center gap-1"><Heart size={11} /> {s.likeCount}</span>
+                {s.deleted && <span className="ml-auto rounded-full bg-white/25 px-1.5">Dihapus</span>}
                 {s.active && <span className="ml-auto rounded-full bg-white px-1.5 text-black">Aktif</span>}
               </span>
             </button>

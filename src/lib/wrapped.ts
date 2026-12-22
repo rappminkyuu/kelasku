@@ -1,3 +1,4 @@
+import { ensureStories } from './storiesDb';
 import { sql } from './db';
 import { ensureExtras } from './extras';
 import { GONE, rowMedia, rowUser, userCols } from './queries';
@@ -34,6 +35,7 @@ export interface WrappedData {
 /** Ringkasan satu tahun: siswa paling aktif, foto dengan reaksi terbanyak, jumlah story, dan reels terbanyak. */
 export async function getWrapped(year: number): Promise<WrappedData> {
   await ensureExtras();
+  await ensureStories();
   const [from, to] = yearRange(year);
   const now = Date.now();
   const live = sql`(p.expires_at is null or p.expires_at > ${now}) and not p.hidden and not p.private and p.space <> 'info'`;
@@ -42,7 +44,7 @@ export async function getWrapped(year: number): Promise<WrappedData> {
     sql<Row[]>`select
       (select count(*) from posts p where p.created_at >= ${from} and p.created_at < ${to} and ${live})::int as posts,
       (select count(*) from comments c where c.created_at >= ${from} and c.created_at < ${to} and not c.guest)::int as comments,
-      (select count(*) from stories s where s.created_at >= ${from} and s.created_at < ${to})::int as stories,
+      (select count(*) from stories s where s.created_at >= ${from} and s.created_at < ${to} and s.deleted_at is null)::int as stories,
       (select count(*) from posts p where p.created_at >= ${from} and p.created_at < ${to} and p.media_type = 'video' and ${live})::int as reels`,
     sql<Row[]>`
       select ${userCols()},
@@ -55,13 +57,13 @@ export async function getWrapped(year: number): Promise<WrappedData> {
         union all
         select c.author_id, 'comment' from comments c where c.created_at >= ${from} and c.created_at < ${to} and not c.guest
         union all
-        select s.author_id, 'story' from stories s where s.created_at >= ${from} and s.created_at < ${to}
+        select s.author_id, 'story' from stories s where s.created_at >= ${from} and s.created_at < ${to} and s.deleted_at is null
       ) x join users u on u.id = x.uid
       group by u.id order by total desc, u.name asc limit 5`,
     sql<Row[]>`
-      select ${userCols()}, count(*)::int as n, (select count(distinct author_id) from stories where created_at >= ${from} and created_at < ${to})::int as makers
+      select ${userCols()}, count(*)::int as n, (select count(distinct author_id) from stories where created_at >= ${from} and created_at < ${to} and deleted_at is null)::int as makers
       from stories s join users u on u.id = s.author_id
-      where s.created_at >= ${from} and s.created_at < ${to}
+      where s.created_at >= ${from} and s.created_at < ${to} and s.deleted_at is null
       group by u.id order by n desc, u.name asc limit 1`,
     sql<Row[]>`
       select p.id, p.text, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
@@ -87,7 +89,7 @@ export async function getWrapped(year: number): Promise<WrappedData> {
           where v.viewed_at >= ${from} and v.viewed_at < ${to} and p.media_type is not null
         union all
         select s.media_type from story_views v join stories s on s.id = v.story_id
-          where v.viewed_at >= ${from} and v.viewed_at < ${to}
+          where v.viewed_at >= ${from} and v.viewed_at < ${to} and s.deleted_at is null
       ) x group by t`,
   ]);
   const viewOf = (t: string) => Number(viewRows.find((r) => r.t === t)?.n ?? 0);
