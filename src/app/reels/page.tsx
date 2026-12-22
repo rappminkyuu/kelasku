@@ -12,7 +12,8 @@ export default async function ReelsPage({ searchParams }: { searchParams: { v?: 
   // Reel yang dibagikan tapi sudah lama: tetap ditampilkan di urutan pertama.
   if (v && !reels.some((r) => r.id === v)) {
     const data = await getPost(me, v);
-    if (data?.post.media?.type === 'video') reels.unshift(data.post);
+    const p = data?.post;
+    if (p?.media?.type === 'video' || (p?.media?.type === 'image' && p.music)) reels.unshift(p);
   }
   return <ReelsFeed me={me} reels={reels} following={Array.from(following)} startId={v} startCommentId={c} />;
 }

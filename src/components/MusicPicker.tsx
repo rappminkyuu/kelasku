@@ -1,10 +1,11 @@
 'use client';
+import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { PostMusic, Song } from '@/lib/music';
 import { mediaUrl } from '@/lib/media';
 import { MusicPlayer } from './MusicPlayer';
 
-export function MusicPicker({ file, preview, value, onChange }: { file: File; preview: string; value: PostMusic | null; onChange: (m: PostMusic | null) => void }) {
+export function MusicPicker({ file, preview, value, onChange, onRemove, disabled }: { file: File; preview: string; value: PostMusic | null; onChange: (m: PostMusic | null) => void; onRemove: () => void; disabled?: boolean }) {
   const isVideo = file.type.startsWith('video/');
   const [songs, setSongs] = useState<Song[] | null>(null);
   const [q, setQ] = useState('');
@@ -47,9 +48,14 @@ export function MusicPicker({ file, preview, value, onChange }: { file: File; pr
   return (
     <div className="mb-3 space-y-2">
       <audio src={mediaUrl(value.audio)} preload="metadata" onLoadedMetadata={(e) => setLen(e.currentTarget.duration)} />
-      <MusicPlayer key={`${value.id}-${value.start}-${value.dur}-${value.vs}-${value.ve}-${value.orig}`} music={value} videoSrc={isVideo ? preview : undefined}>
-        <img src={preview} alt="" className="max-h-96 w-full object-contain" />
-      </MusicPlayer>
+      <div className="relative">
+        <MusicPlayer key={`${value.id}-${value.start}-${value.dur}-${value.vs}-${value.ve}-${value.orig}`} music={value} videoSrc={isVideo ? preview : undefined}>
+          <img src={preview} alt="Pratinjau" className="max-h-96 w-full bg-black object-contain" />
+        </MusicPlayer>
+        <button type="button" onClick={onRemove} disabled={disabled} aria-label="Hapus lampiran" className="absolute right-2 top-5 grid h-8 w-8 place-items-center rounded-full bg-black/70 backdrop-blur hover:bg-black">
+          <X size={16} />
+        </button>
+      </div>
       {range('Lagu mulai dari', value.start, Math.max(0, len - 1), (start) => set({ start }))}
       {!isVideo && (
         <div className="flex flex-wrap gap-2 text-sm">

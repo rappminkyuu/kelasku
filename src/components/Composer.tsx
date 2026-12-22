@@ -90,7 +90,7 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
           className="w-full resize-none bg-transparent pt-2 text-xl outline-none placeholder:text-white/40"
         />
 
-        {preview && file && (
+        {preview && file && !music && (
           <div className="relative mb-3">
             {file.type.startsWith('video/')
               ? <video src={preview} controls playsInline className="max-h-96 w-full rounded-2xl border border-white/10 bg-black object-contain" />
@@ -102,7 +102,7 @@ export function Composer({ me, inline = false, announce = false }: { me: PublicU
           </div>
         )}
 
-        {file && preview && !announce && <MusicPicker file={file} preview={preview} value={music} onChange={setMusic} />}
+        {file && preview && !announce && <MusicPicker file={file} preview={preview} value={music} onChange={setMusic} onRemove={clearFile} disabled={busy} />}
 
         {pollOn && (
           <div className="mb-3 space-y-2 rounded-2xl border border-white/15 p-3">

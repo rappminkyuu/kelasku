@@ -2,19 +2,21 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { cache } from 'react';
 import { sql } from '@/lib/db';
+import { ensureMusic } from '@/lib/music';
 import { ensureExtras } from '@/lib/extras';
 import { r2Url } from '@/lib/media';
 import { GoNow } from './GoNow';
 
 export const dynamic = 'force-dynamic';
 
-interface Shared { id: string; space: string; text: string; mediaType: string | null; mediaFile: string | null; mediaW: number | null; mediaH: number | null; name: string | null }
+interface Shared { id: string; space: string; text: string; mediaType: string | null; mediaFile: string | null; mediaW: number | null; mediaH: number | null; name: string | null; hasMusic?: boolean }
 
 const load = cache(async (id: string): Promise<Shared | null> => {
   try {
     await ensureExtras();
+    await ensureMusic();
     const [p] = await sql<Shared[]>`
-      select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name
+      select p.id, p.space, p.text, p.media_type, p.media_file, p.media_w, p.media_h, u.name, (p.music is not null) as has_music
       from posts p left join users u on u.id = p.author_id
       where p.id = ${id} and not p.hidden and not p.private and (p.expires_at is null or p.expires_at > ${Date.now()})`;
     if (p) return p;
@@ -88,7 +90,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
 
 export default async function SharePage({ params }: { params: { id: string } }) {
   const p = await load(params.id);
-  const href = p?.space === 'film' ? `/film/${params.id}` : p?.space === 'galeri' ? `/galeri/${params.id}` : p?.mediaType === 'video' ? `/reels?v=${params.id}` : `/post/${params.id}`;
+  const href = p?.space === 'film' ? `/film/${params.id}` : p?.space === 'galeri' ? `/galeri/${params.id}` : p?.mediaType === 'video' || (p?.mediaType === 'image' && p.hasMusic) ? `/reels?v=${params.id}` : `/post/${params.id}`;
   return (
     <main className="grid min-h-[60vh] place-items-center px-6 text-center">
       <GoNow href={href} />

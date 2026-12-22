@@ -137,7 +137,7 @@ async function selectPosts(me: PublicUser, o: { authorId?: string; id?: string; 
       ${o.authorId ? sql`and p.author_id = ${o.authorId}` : sql``}
       ${o.id ? sql`and p.id = ${o.id}` : sql``}
       ${o.ids ? sql`and p.id in ${sql(o.ids)}` : sql``}
-      ${o.video ? sql`and p.media_type = 'video'` : sql``}
+      ${o.video ? sql`and (p.media_type = 'video' or (p.media_type = 'image' and p.music is not null))` : sql``}
       ${o.memory ? sql`and p.created_at < ${o.memory.before} and to_char(to_timestamp((p.created_at + 25200000) / 1000.0) at time zone 'UTC', 'MM-DD') = ${o.memory.mmdd}` : sql``}
       ${o.anySpace ? sql`` : sql`and p.space = ${o.space ?? 'feed'}`}
     order by p.created_at desc limit ${o.limit ?? 100}`;
@@ -229,7 +229,7 @@ export const listMemoryPosts = (me: PublicUser, memory: { mmdd: string; before: 
 export const listAnnouncements = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'info', limit });
 export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
 
-/** Reels = semua postingan yang berisi video, terbaru dulu. */
+/** Reels = semua postingan video, plus foto yang diberi lagu, terbaru dulu. */
 export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
 
 export const listComments = (me: PublicUser, postId: string) => selectComments(me, { postId });

@@ -1,5 +1,5 @@
 'use client';
-import { Check, Heart, MessageCircle, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
+import { Check, Heart, MessageCircle, Music2, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trackView } from '@/lib/trackView';
@@ -59,6 +59,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
 }) {
   const box = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const likeIcon = useRef<HTMLSpanElement>(null);
   const lastTap = useRef(0);
@@ -75,6 +76,9 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
   const [copied, setCopied] = useState(false);
 
   const media = post.media!;
+  const music = post.music;
+  const photo = media.type === 'image';
+  const vs = music?.vs ?? 0;
   const canFollow = me.role !== 'guest' && post.author.id !== me.id && post.author.id !== 'gone';
 
   // Reel yang sedang di layar = yang diputar.
@@ -86,28 +90,54 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
     return () => io.disconnect();
   }, [index, setActive]);
 
+  // Browser menolak suara otomatis: putar lagu tanpa suara dulu.
+  function playMusic() {
+    const a = audio.current;
+    if (!a) return;
+    a.play().catch((err) => {
+      if (err?.name !== 'NotAllowedError') return;
+      if (!a.muted) {
+        onBlocked();
+        a.muted = true;
+        a.play().catch(() => photo && setPaused(true));
+      } else if (photo) setPaused(true);
+    });
+  }
+
   useEffect(() => {
     const v = video.current;
-    if (!v) return;
+    const a = audio.current;
     if (isActive) {
       setPaused(false);
       // Coba putar dengan suara. Kalau browser menolak (belum ada interaksi), putar tanpa suara
       // dan suara otomatis menyala begitu pengguna menyentuh layar.
-      v.play().catch(() => {
+      v?.play().catch(() => {
         if (!v.muted) {
           onBlocked();
           v.muted = true;
           v.play().catch(() => setPaused(true));
         } else setPaused(true);
       });
+      if (a && music) {
+        a.currentTime = music.start;
+        playMusic();
+      }
     } else {
-      v.pause();
-      v.currentTime = 0;
+      a?.pause();
+      if (v) {
+        v.pause();
+        v.currentTime = vs;
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, near]);
 
-  useEffect(() => { if (video.current) video.current.muted = muted; }, [muted, near]);
+  // Video berlagu: suara aslinya hanya diputar kalau pembuatnya memilih begitu.
+  const videoMuted = muted || (!!music && !music.orig);
+  useEffect(() => {
+    if (video.current) video.current.muted = videoMuted;
+    if (audio.current) audio.current.muted = muted;
+  }, [muted, videoMuted, near]);
   // Reel dihitung ditonton kalau tampil di layar ±1 detik.
   useEffect(() => {
     if (!isActive || me.role === 'guest') return;
@@ -117,9 +147,38 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function togglePlay() {
+    const el = photo ? audio.current : video.current;
+    if (!el) return;
+    if (!el.paused) { el.pause(); setPaused(true); return; }
+    if (photo) playMusic();
+    else void el.play();
+    setPaused(false);
+  }
+
+  const progress = (n: number) => { if (bar.current) bar.current.style.transform = `scaleX(${Math.min(1, Math.max(0, n || 0))})`; };
+
+  // Video: ikuti potongan video, dan posisi lagu mengikuti posisi video.
+  function onVideoTime() {
     const v = video.current;
-    if (!v) return;
-    if (v.paused) { void v.play(); setPaused(false); } else { v.pause(); setPaused(true); }
+    if (!v || !v.duration) return;
+    if (!music) return progress(v.currentTime / v.duration);
+    if ((music.ve && v.currentTime >= music.ve) || v.currentTime < vs - 0.3) { v.currentTime = vs; return; }
+    progress((v.currentTime - vs) / ((music.ve || v.duration) - vs));
+    const a = audio.current;
+    if (!a || !isActive) return;
+    const t = music.start + Math.max(0, v.currentTime - vs);
+    if (a.duration && t >= a.duration) return a.pause();
+    if (Math.abs(a.currentTime - t) > 0.4) a.currentTime = t;
+    if (!v.paused && a.paused) playMusic();
+  }
+
+  // Foto: ulangi potongan lagu yang dipilih.
+  function onPhotoTime() {
+    const a = audio.current;
+    if (!a || !music || !a.duration) return;
+    const end = music.dur ? Math.min(music.start + music.dur, a.duration) : a.duration;
+    if (a.currentTime >= end - 0.1) a.currentTime = music.start;
+    progress((a.currentTime - music.start) / (end - music.start));
   }
 
   async function like(force?: boolean) {
@@ -187,19 +246,30 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
 
   return (
     <section ref={box} className="relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black">
-      {near && (
+      {near && (photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={mediaUrl(media.file)} alt="" className="absolute inset-0 h-full w-full bg-black object-contain" />
+      ) : (
         <video
           ref={video}
-          src={`${mediaUrl(media.file)}#t=0.1`}
+          src={`${mediaUrl(media.file)}#t=${vs || 0.1}`}
           loop
-          muted={muted}
+          muted={videoMuted}
           playsInline
           preload={isActive ? 'auto' : 'metadata'}
-          onTimeUpdate={(e) => {
-            const v = e.currentTarget;
-            if (bar.current && v.duration) bar.current.style.transform = `scaleX(${v.currentTime / v.duration})`;
-          }}
+          onTimeUpdate={onVideoTime}
+          onPause={() => audio.current?.pause()}
           className="absolute inset-0 h-full w-full bg-black object-contain"
+        />
+      ))}
+      {near && music && (
+        <audio
+          ref={audio}
+          src={mediaUrl(music.audio)}
+          muted={muted}
+          preload={isActive ? 'auto' : 'metadata'}
+          onTimeUpdate={photo ? onPhotoTime : undefined}
+          onEnded={photo ? () => { audio.current!.currentTime = music.start; playMusic(); } : undefined}
         />
       )}
 
@@ -245,6 +315,12 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
             </div>
             {canFollow && !followed && <FollowButton userId={post.author.id} following={false} size="sm" />}
           </div>
+          {music && (
+            <p className={`mt-2 flex items-center gap-1.5 text-[13px] font-semibold text-white ${SHADOW}`}>
+              <Music2 size={14} className="shrink-0" />
+              <span className="truncate">{music.title} · {music.artist}</span>
+            </p>
+          )}
           {post.text && (
             <button
               onClick={() => setOpen((o) => !o)}
@@ -321,8 +397,8 @@ export function ReelsFeed({ me, reels, following, startId, startCommentId }: {
       {reels.length === 0 ? (
         <div className="flex h-full flex-col items-center justify-center px-8 text-center">
           <p className="text-xl font-extrabold">Belum ada Reels</p>
-          <p className="mb-6 mt-2 max-w-xs text-white/60">Setiap video yang diposting otomatis tampil di sini.</p>
-          {me.role !== 'guest' && <Link href="/compose" className="btn btn-primary">Upload video</Link>}
+          <p className="mb-6 mt-2 max-w-xs text-white/60">Setiap video atau foto berlagu otomatis tampil di sini.</p>
+          {me.role !== 'guest' && <Link href="/compose" className="btn btn-primary">Buat postingan</Link>}
         </div>
       ) : (
         <div ref={scroller} className="h-full snap-y snap-mandatory overflow-y-scroll overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

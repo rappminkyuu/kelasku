@@ -128,7 +128,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
       openHref={!detail && post.media.type === 'image' ? `/post/${post.id}` : undefined}
       reelHref={post.media.type === 'video' ? `/reels?v=${post.id}` : undefined} /></ViewTrack>;
   const media = post.music && post.media
-    ? <ViewTrack postId={post.id}><MusicPlayer music={post.music} videoSrc={post.media.type === 'video' ? mediaUrl(post.media.file) : undefined}><MediaView media={post.media} /></MusicPlayer></ViewTrack>
+    ? <ViewTrack postId={post.id}><MusicPlayer music={post.music} videoSrc={post.media.type === 'video' ? mediaUrl(post.media.file) : undefined}><MediaView media={post.media} openHref={post.media.type === 'image' ? `/reels?v=${post.id}` : undefined} /></MusicPlayer></ViewTrack>
     : plain;
   const poll = post.poll && <PollCard postId={post.id} poll={post.poll} canVote={post.canRepost} />;
 
