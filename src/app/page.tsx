@@ -1,4 +1,4 @@
-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -14,6 +14,7 @@ export default async function Home() {
   const [posts, following, rings, memories, gradLeft] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id), countMemories().catch(() => 0), gradDaysLeft().catch(() => null)]);
   const shortcuts = [
     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', Icon: CalendarCheck, badge: 0 }] : []),
+    { href: '/live', label: 'Live', Icon: Radio, badge: 0 },
     { href: '/kenangan', label: 'Kenangan', Icon: History, badge: memories },
     { href: '/pertemanan', label: 'Jaringan', Icon: Waypoints, badge: 0 },
     { href: '/wrapped', label: 'Wrapped', Icon: Sparkles, badge: 0 },

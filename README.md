@@ -36,6 +36,8 @@ Pertama kali jalan (setelah database dan R2 diatur, lihat bagian Data), dibuat s
 
 **Balas & reaksi**: di chat pribadi dan grup, geser pesan ke kanan untuk membalas (atau tahan lama lalu pilih Balas; di komputer klik kanan atau tombol di samping pesan). Pesan yang dibalas tampil sebagai kutipan, ketuk kutipan untuk melompat ke pesan aslinya. Tahan lama pada pesan juga membuka reaksi emoji (6 cepat + daftar lain) dan Salin. Satu orang satu reaksi per pesan; ketuk emoji yang sama untuk melepasnya. Pemilik pesan dapat notifikasi saat ada reaksi. Jalankan ulang `supabase/schema.sql` (kolom `reply_to` dan tabel `message_reactions`). Pesan diperbarui lewat polling tiap 2,5 detik dan badge belum-dibaca muncul di navbar. Tamu tidak bisa follow atau chat.
 
+- **Event Live** (`/live`, pintasan Live di Beranda): admin memulai dan mengakhiri siaran acara; siswa dan admin mengirim teks, foto, atau video selama acara berlangsung; tamu hanya melihat. Feed diperbarui tiap 4 detik dan acara lama tetap bisa dibuka. Tabel dibuat otomatis.
+
 ## Data dan penyimpanan
 
 - **Database**: Supabase (Postgres). Jalankan `supabase/schema.sql` di SQL Editor (aman dijalankan ulang untuk menambah tabel/kolom baru; update ini menambah kolom `avatar` di tabel `chats` dan `channels`, jadi wajib dijalankan ulang; tabel/kolom story dan stiker juga ditambah lewat file ini), lalu isi `DATABASE_URL` dengan connection string **Transaction pooler** (port 6543).
