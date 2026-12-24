@@ -1,0 +1,622 @@
+diff --git a/src/app/api/stories/[id]/route.ts b/src/app/api/stories/[id]/route.ts
+index c0e5e3e..4816432 100644
+--- a/src/app/api/stories/[id]/route.ts
++++ b/src/app/api/stories/[id]/route.ts
+@@ -4,5 +4,6 @@ import { deleteStory } from '@/lib/stories';
+ export async function DELETE(_: Request, { params }: { params: { id: string } }) {
+   const me = await needUser();
+   if (!me) return bad('Belum login', 401);
+-  return (await deleteStory(me, params.id)) ? ok() : bad('Tidak bisa menghapus story ini', 403);
++  const result = await deleteStory(me, params.id);
++  return result ? ok({ result }) : bad('Tidak bisa menghapus story ini', 403);
+ }
+diff --git a/src/app/api/stories/route.ts b/src/app/api/stories/route.ts
+index b471863..722061e 100644
+--- a/src/app/api/stories/route.ts
++++ b/src/app/api/stories/route.ts
+@@ -1,5 +1,6 @@
+ import { bad, getMeOrNull, needUser, ok } from '@/lib/api';
+ import { checkMedia } from '@/lib/files';
++import { checkMusic, ensureMusic, type PostMusic } from '@/lib/music';
+ import { createStory, listRings, sendMentionDms } from '@/lib/stories';
+ 
+ export const dynamic = 'force-dynamic';
+@@ -10,18 +11,23 @@ export async function GET() {
+   return ok({ rings: await listRings(me.id) });
+ }
+ 
+-// Buat story { text?, media: { file, w, h }, mentions?: string[] }
++// Buat story { text?, media: { file, w, h }, mentions?: string[], music? (khusus foto) }
+ export async function POST(req: Request) {
+   const me = await needUser();
+   if (!me) return bad('Tamu tidak bisa membuat story', 403);
+   const body = await req.json().catch(() => null);
+   let media = null;
++  let music: PostMusic | null = null;
+   try {
+     media = await checkMedia(body?.media);
++    if (media?.type === 'image' && body?.music) {
++      await ensureMusic();
++      music = await checkMusic(body.music);
++    }
+   } catch (e) {
+     return bad((e as Error).message);
+   }
+-  const r = await createStory(me.id, body?.text, media, body?.mentions);
++  const r = await createStory(me.id, body?.text, media, body?.mentions, music);
+   if (!r.id) return bad(r.error ?? 'Gagal membuat story');
+   await sendMentionDms(me, r.id, r.mentioned ?? []);
+   return ok({ id: r.id });
+diff --git a/src/components/NewStoryForm.tsx b/src/components/NewStoryForm.tsx
+index d53ba0d..c637285 100644
+--- a/src/components/NewStoryForm.tsx
++++ b/src/components/NewStoryForm.tsx
+@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react';
+ import { handleOf } from '@/lib/format';
+ import { shrinkImage } from '@/lib/image';
+ import { uploadMedia } from '@/lib/media';
++import type { PostMusic } from '@/lib/music';
+ import { Avatar } from './Avatar';
++import { StoryMusic } from './StoryMusic';
+ 
+ interface Person { id: string; name: string; role: string; avatar: string | null }
+ const MAX_MENTIONS = 10;
+@@ -17,6 +19,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
+   const [file, setFile] = useState<File | null>(null);
+   const [url, setUrl] = useState<string | null>(null);
+   const [text, setText] = useState('');
++  const [music, setMusic] = useState<PostMusic | null>(null);
+   const [busy, setBusy] = useState(false);
+   const [progress, setProgress] = useState(0);
+   const [error, setError] = useState('');
+@@ -26,6 +29,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
+   const [q, setQ] = useState('');
+ 
+   useEffect(() => {
++    setMusic(null);
+     if (!file) return setUrl(null);
+     const u = URL.createObjectURL(file);
+     setUrl(u);
+@@ -65,7 +69,7 @@ export function NewStoryForm({ meId }: { meId: string }) {
+       const res = await fetch('/api/stories', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify({ text, media, mentions: picked.map((p) => p.id) }),
++        body: JSON.stringify({ text, media, mentions: picked.map((p) => p.id), music }),
+       });
+       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal mengirim story');
+       router.push('/');
+@@ -142,6 +146,8 @@ export function NewStoryForm({ meId }: { meId: string }) {
+             </ul>
+           )}
+ 
++          {file && !video && <StoryMusic value={music} onChange={setMusic} disabled={busy} />}
++
+           <div className="flex items-end gap-2">
+             <textarea
+               value={text}
+diff --git a/src/components/StoryArchive.tsx b/src/components/StoryArchive.tsx
+index d48f47c..b603917 100644
+--- a/src/components/StoryArchive.tsx
++++ b/src/components/StoryArchive.tsx
+@@ -25,7 +25,7 @@ export function StoryArchive({ stories, me }: { stories: StoryItem[]; me: Public
+         <div className="flex flex-col items-center px-8 py-20 text-center text-white/50">
+           <Archive size={30} className="mb-3" />
+           <p className="font-semibold text-white/70">Belum ada story</p>
+-          <p className="mt-1 text-sm">Story yang kamu buat akan tersimpan di sini setelah 24 jam.</p>
++          <p className="mt-1 text-sm">Story yang kamu buat akan tersimpan di sini, termasuk yang kamu hapus sebelum 24 jam.</p>
+         </div>
+       ) : (
+         <div className="grid grid-cols-3 gap-0.5 p-0.5">
+@@ -42,6 +42,7 @@ export function StoryArchive({ stories, me }: { stories: StoryItem[]; me: Public
+               <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/70 to-transparent p-1.5 text-[11px] font-bold">
+                 <span className="flex items-center gap-1"><Eye size={12} /> {s.viewCount}</span>
+                 <span className="flex items-center gap-1"><Heart size={11} /> {s.likeCount}</span>
++                {s.deleted && <span className="ml-auto rounded-full bg-white/25 px-1.5">Dihapus</span>}
+                 {s.active && <span className="ml-auto rounded-full bg-white px-1.5 text-black">Aktif</span>}
+               </span>
+             </button>
+diff --git a/src/components/StoryMusic.tsx b/src/components/StoryMusic.tsx
+new file mode 100644
+index 0000000..272a25b
+--- /dev/null
++++ b/src/components/StoryMusic.tsx
+@@ -0,0 +1,82 @@
++'use client';
++import { Music2, X } from 'lucide-react';
++import { useEffect, useRef, useState } from 'react';
++import { mediaUrl } from '@/lib/media';
++import type { PostMusic, Song } from '@/lib/music';
++
++/** Pilih lagu untuk story foto, sekaligus memutar pratinjaunya. */
++export function StoryMusic({ value, onChange, disabled }: { value: PostMusic | null; onChange: (m: PostMusic | null) => void; disabled?: boolean }) {
++  const audio = useRef<HTMLAudioElement>(null);
++  const [open, setOpen] = useState(false);
++  const [songs, setSongs] = useState<Song[] | null>(null);
++  const [q, setQ] = useState('');
++  const [len, setLen] = useState(0);
++
++  useEffect(() => {
++    const a = audio.current;
++    if (!a || !value) return;
++    a.currentTime = value.start;
++    void a.play().catch(() => {});
++  }, [value?.id, value?.start]); // eslint-disable-line react-hooks/exhaustive-deps
++
++  function show() {
++    setOpen(true);
++    fetch('/api/songs').then((r) => r.json()).then((d) => setSongs(d.songs ?? [])).catch(() => setSongs([]));
++  }
++  function pick(s: Song) {
++    onChange({ ...s, start: 0, dur: 15, orig: false, vs: 0, ve: 0 });
++    setOpen(false);
++  }
++
++  return (
++    <div className="mb-2">
++      {value ? (
++        <div className="space-y-2 rounded-2xl bg-black/60 p-3 backdrop-blur">
++          <audio
++            ref={audio}
++            src={mediaUrl(value.audio)}
++            onLoadedMetadata={(e) => { setLen(e.currentTarget.duration); e.currentTarget.currentTime = value.start; }}
++            onTimeUpdate={(e) => { const a = e.currentTarget; if (a.currentTime >= value.start + value.dur) a.currentTime = value.start; }}
++            onEnded={(e) => { const a = e.currentTarget; a.currentTime = value.start; void a.play().catch(() => {}); }}
++          />
++          <div className="flex items-center gap-2">
++            {/* eslint-disable-next-line @next/next/no-img-element */}
++            <img src={mediaUrl(value.cover)} alt="" className="h-9 w-9 rounded-lg object-cover" />
++            <button type="button" onClick={show} disabled={disabled} className="min-w-0 flex-1 truncate text-left text-sm font-bold">{value.title} · {value.artist}</button>
++            <button type="button" onClick={() => onChange(null)} disabled={disabled} aria-label="Hapus lagu" className="grid h-8 w-8 place-items-center rounded-full bg-white/10"><X size={15} /></button>
++          </div>
++          <label className="block text-xs text-white/70">Lagu mulai dari: {Math.round(value.start)} dtk
++            <input type="range" min={0} max={Math.max(0, Math.floor(len) - 1)} value={value.start} disabled={disabled} onChange={(e) => onChange({ ...value, start: Number(e.target.value) })} className="w-full" />
++          </label>
++          <div className="flex gap-2 text-sm">
++            {[5, 10, 15, 30].map((d) => (
++              <button type="button" key={d} disabled={disabled} onClick={() => onChange({ ...value, dur: d })} className={`rounded-full border px-3 py-1 ${value.dur === d ? 'bg-white text-black' : 'border-white/20'}`}>{d} dtk</button>
++            ))}
++          </div>
++        </div>
++      ) : (
++        <button type="button" onClick={show} disabled={disabled} className="mx-auto flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-sm font-bold"><Music2 size={16} /> Tambah lagu</button>
++      )}
++
++      {open && (
++        <div className="fixed inset-0 z-[70] flex items-end justify-center">
++          <button type="button" aria-label="Tutup" onClick={() => setOpen(false)} className="absolute inset-0 bg-black/60" />
++          <div className="rise relative flex max-h-[70dvh] w-full max-w-xl flex-col gap-2 rounded-t-3xl border-t border-white/10 bg-neutral-950 p-4">
++            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari lagu atau artis" aria-label="Cari lagu" className="input !rounded-full" />
++            <div className="flex-1 overflow-y-auto">
++              {songs === null && <p className="py-6 text-center text-sm text-white/50">Memuat…</p>}
++              {songs?.length === 0 && <p className="py-6 text-center text-sm text-white/50">Belum ada lagu dari admin.</p>}
++              {songs?.filter((s) => `${s.title} ${s.artist}`.toLowerCase().includes(q.toLowerCase())).map((s) => (
++                <button type="button" key={s.id} onClick={() => pick(s)} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left text-sm hover:bg-white/5">
++                  {/* eslint-disable-next-line @next/next/no-img-element */}
++                  <img src={mediaUrl(s.cover)} alt="" className="h-11 w-11 rounded-lg object-cover" />
++                  <span className="min-w-0 flex-1"><span className="block truncate font-bold">{s.title}</span><span className="block truncate text-white/50">{s.artist}</span></span>
++                </button>
++              ))}
++            </div>
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/src/components/StoryViewer.tsx b/src/components/StoryViewer.tsx
+index 5a1d1aa..9b6c347 100644
+--- a/src/components/StoryViewer.tsx
++++ b/src/components/StoryViewer.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { confirmBox } from '@/lib/dialog';
+-import { AtSign, Check, Eye, Heart, Plus, SendHorizonal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
++import { AtSign, Check, Eye, Heart, Music2, Plus, SendHorizonal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+ import { useCallback, useEffect, useRef, useState } from 'react';
+@@ -39,6 +39,7 @@ export function StoryViewer({
+   const [sending, setSending] = useState(false);
+   const skipTap = useRef(false); // ketukan untuk menutup keyboard tidak boleh ganti story
+   const video = useRef<HTMLVideoElement>(null);
++  const audio = useRef<HTMLAudioElement>(null);
+   const pausedRef = useRef(false);
+   const downAt = useRef(0);
+   const s = list[i];
+@@ -73,10 +74,11 @@ export function StoryViewer({
+     let raf = 0;
+     let last = performance.now();
+     let acc = 0;
++    const ms = s.music ? (s.music.dur || 15) * 1000 : PHOTO_MS;
+     const tick = (t: number) => {
+       if (!pausedRef.current) acc += t - last;
+       last = t;
+-      const p = Math.min(1, acc / PHOTO_MS);
++      const p = Math.min(1, acc / ms);
+       setProgress(p);
+       if (p >= 1) return nextRef.current();
+       raf = requestAnimationFrame(tick);
+@@ -93,6 +95,25 @@ export function StoryViewer({
+     v.play().catch(() => { setMuted(true); v.muted = true; v.play().catch(() => {}); });
+   }, [s?.id, paused]);
+ 
++  // Lagu di story foto: mulai dari potongan yang dipilih, ikut jeda saat ditahan.
++  useEffect(() => {
++    const a = audio.current;
++    if (!a || !s?.music) return;
++    if (paused) return a.pause();
++    a.play().catch((e) => {
++      if (e?.name !== 'NotAllowedError') return;
++      setMuted(true); a.muted = true; a.play().catch(() => {});
++    });
++  }, [s?.id, paused]); // eslint-disable-line react-hooks/exhaustive-deps
++
++  function toggleSound() {
++    const m = !muted;
++    setMuted(m);
++    if (video.current) video.current.muted = m;
++    const a = audio.current;
++    if (a) { a.muted = m; if (!m && !paused) void a.play().catch(() => {}); }
++  }
++
+   async function react(emoji: string) {
+     if (!s || isOwner || me.role === 'guest') return;
+     const id = s.id;
+@@ -167,11 +188,20 @@ export function StoryViewer({
+   }
+ 
+   async function remove() {
+-    if (!(await confirmBox(archive ? 'Hapus story ini dari arsip? Tidak bisa dikembalikan.' : 'Hapus story ini?'))) return;
++    const toArchive = isOwner && s.active;
++    const ask = toArchive ? 'Hapus story ini? Story tetap tersimpan di arsipmu.' : 'Hapus story ini selamanya? Tidak bisa dikembalikan.';
++    if (!(await confirmBox(ask))) return;
+     setHeld(true);
+     const res = await fetch(`/api/stories/${s.id}`, { method: 'DELETE' }).catch(() => null);
+     setHeld(false);
+     if (!res?.ok) return;
++    const d = (await res.json().catch(() => null)) as { result?: string } | null;
++    // Di arsip, story yang baru dihapus tetap tampil dengan tanda "dihapus".
++    if (archive && d?.result === 'archived') {
++      patch(s.id, (x) => ({ ...x, active: false, deleted: true }));
++      router.refresh();
++      return;
++    }
+     const rest = list.filter((x) => x.id !== s.id);
+     if (!rest.length) return finish();
+     setList(rest);
+@@ -216,6 +246,17 @@ export function StoryViewer({
+               onEnded={next}
+               className={mediaCls}
+             />}
++        {s.music && (
++          <audio
++            key={`a-${s.id}`}
++            ref={audio}
++            src={mediaUrl(s.music.audio)}
++            muted={muted}
++            preload="auto"
++            onLoadedMetadata={(e) => { e.currentTarget.currentTime = s.music!.start; }}
++            onEnded={(e) => { const a = e.currentTarget; a.currentTime = s.music!.start; void a.play().catch(() => {}); }}
++          />
++        )}
+       </div>
+ 
+       {/* Lapisan ketuk: kiri = sebelumnya, kanan = berikutnya, tahan = jeda */}
+@@ -234,11 +275,11 @@ export function StoryViewer({
+           <div className="min-w-0 flex-1 leading-tight">
+             <UserName user={owner} className="text-[15px] font-bold" badge={14} />
+             <p className="text-[12px] text-white/70" suppressHydrationWarning>
+-              {timeAgo(s.createdAt)}{archive && !s.active ? ' · berakhir' : ''}
++              {timeAgo(s.createdAt)}{archive && !s.active ? (s.deleted ? ' · dihapus' : ' · berakhir') : ''}
+             </p>
+           </div>
+-          {s.media.type === 'video' && (
+-            <button onClick={() => { setMuted((m) => !m); if (video.current) video.current.muted = !muted; }} aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">
++          {(s.media.type === 'video' || s.music) && (
++            <button onClick={toggleSound} aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">
+               {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+             </button>
+           )}
+@@ -275,6 +316,14 @@ export function StoryViewer({
+             {isOwner && s.mentionsHidden && <span className="text-[12px] font-semibold text-white/80">disembunyikan dari orang lain</span>}
+           </div>
+         )}
++        {s.music && (
++          <div className="flex max-w-full items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3.5 text-[13px] font-bold backdrop-blur">
++            {/* eslint-disable-next-line @next/next/no-img-element */}
++            <img src={mediaUrl(s.music.cover)} alt="" className="h-7 w-7 rounded-full object-cover" />
++            <Music2 size={14} className="shrink-0" />
++            <span className="truncate">{s.music.title} · {s.music.artist}</span>
++          </div>
++        )}
+         {s.text && <p className="pointer-events-auto max-w-full whitespace-pre-wrap break-words text-center text-[16px] font-semibold leading-snug drop-shadow"><RichText text={s.text} /></p>}
+         {isOwner ? (
+           <button onClick={openViewers} className="pointer-events-auto flex items-center gap-3 rounded-full bg-white/10 px-4 py-2 text-sm font-bold backdrop-blur hover:bg-white/15">
+diff --git a/src/lib/social.ts b/src/lib/social.ts
+index b250a43..66ac02e 100644
+--- a/src/lib/social.ts
++++ b/src/lib/social.ts
+@@ -1,4 +1,5 @@
+ import { createHmac, randomUUID } from 'crypto';
++import { ensureStories } from './storiesDb';
+ import { appSecret } from './auth';
+ import { ensureChatExtras } from './chatExtras';
+ import { sql } from './db';
+@@ -286,6 +287,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
+     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
+     where c.id = ${chatId}`;
+   if (!chat) return null;
++  await ensureStories();
+   const [members, rows, live] = await Promise.all([
+     sql<Row[]>`select ${userCols()} from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId} order by cm.joined_at`,
+     sql<Row[]>`
+@@ -298,7 +300,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
+       left join users u on u.id = m.sender_id
+       left join messages rm on rm.id = m.reply_to
+       left join users ru on ru.id = rm.sender_id
+-      left join stories st on st.id = m.story_id and st.created_at > ${Date.now() - 86_400_000}
++      left join stories st on st.id = m.story_id and st.created_at > ${Date.now() - 86_400_000} and st.deleted_at is null
+       where m.chat_id = ${chatId} and m.created_at >= ${Math.max(after, chat.joinedAt)}
+         and not exists (select 1 from message_hidden h where h.message_id = m.id and h.user_id = ${meId})
+       order by m.created_at desc limit 300`,
+diff --git a/src/lib/stories.ts b/src/lib/stories.ts
+index 65d4679..c0e79d5 100644
+--- a/src/lib/stories.ts
++++ b/src/lib/stories.ts
+@@ -1,9 +1,11 @@
+ import { randomUUID } from 'crypto';
+ import { sql } from './db';
+ import { removeUpload } from './files';
++import type { PostMusic } from './music';
+ import { pushChatMessage } from './push';
+ import { GONE, rowMedia, rowUser, userCols } from './queries';
+ import { openDm, sendMessage } from './social';
++import { ensureStories } from './storiesDb';
+ import type { Media, PublicUser } from './types';
+ 
+ /* eslint-disable @typescript-eslint/no-explicit-any */
+@@ -18,6 +20,9 @@ export interface StoryItem {
+   media: Media;
+   text: string;
+   createdAt: number;
++  music: PostMusic | null;
++  /** Sudah dihapus pemiliknya sebelum 24 jam: hanya ada di arsip. */
++  deleted: boolean;
+   /** Masih tampil di beranda (kurang dari 24 jam). */
+   active: boolean;
+   mine: boolean;
+@@ -44,12 +49,13 @@ const cutoff = () => Date.now() - STORY_TTL;
+ 
+ /** Daftar orang yang punya story aktif: milikmu dulu, lalu yang belum kamu lihat, lalu yang terbaru. */
+ export async function listRings(meId: string): Promise<StoryRing[]> {
++  await ensureStories();
+   const cut = cutoff();
+   const rows = await sql<Row[]>`
+     select ${userCols()}, count(*)::int as n, max(s.created_at) as latest,
+       bool_and(exists(select 1 from story_views v where v.story_id = s.id and v.user_id = ${meId})) as all_seen
+     from stories s join users u on u.id = s.author_id
+-    where s.created_at > ${cut}
++    where s.created_at > ${cut} and s.deleted_at is null
+     group by u.id`;
+   return rows
+     .map((r): StoryRing => {
+@@ -62,18 +68,20 @@ export async function listRings(meId: string): Promise<StoryRing[]> {
+ 
+ /** Story satu orang, terlama dulu. onlyActive=false dipakai untuk arsip milik sendiri. */
+ export async function getStories(meId: string, userId: string, onlyActive = true): Promise<StoryItem[]> {
++  await ensureStories();
+   const cut = onlyActive ? cutoff() : 0;
+   const mine = meId === userId;
+   const rows = await sql<Row[]>`
+     select s.id, s.text, s.media_type, s.media_file, s.media_w, s.media_h, s.created_at,
+-      s.mentions_hidden, s.reshare_of, s.reshare_user,
++      s.mentions_hidden, s.reshare_of, s.reshare_user, s.music, s.deleted_at,
+       exists(select 1 from story_mentions m where m.story_id = s.id and m.user_id = ${meId}) as mentioned_me,
+-      exists(select 1 from stories x where x.reshare_of = s.id and x.author_id = ${meId}) as shared_by_me,
++      exists(select 1 from stories x where x.reshare_of = s.id and x.author_id = ${meId} and x.deleted_at is null) as shared_by_me,
+       exists(select 1 from story_likes l where l.story_id = s.id and l.user_id = ${meId}) as liked,
+       (select emoji from story_likes l where l.story_id = s.id and l.user_id = ${meId}) as reaction,
+       (select count(*) from story_views v where v.story_id = s.id)::int as view_count,
+       (select count(*) from story_likes l where l.story_id = s.id)::int as like_count
+     from stories s where s.author_id = ${userId} and s.created_at > ${cut}
++      ${onlyActive ? sql`and s.deleted_at is null` : sql``}
+     order by s.created_at asc`;
+   const ids = rows.map((r) => r.id as string);
+   const fromIds = [...new Set(rows.map((r) => r.reshareUser as string | null).filter((x): x is string => !!x))];
+@@ -90,7 +98,9 @@ export async function getStories(meId: string, userId: string, onlyActive = true
+     media: rowMedia(r)!,
+     text: r.text,
+     createdAt: Number(r.createdAt),
+-    active: Number(r.createdAt) > live,
++    active: Number(r.createdAt) > live && !r.deletedAt,
++    deleted: !!r.deletedAt,
++    music: (r.music as PostMusic | null) ?? null,
+     mine,
+     liked: r.liked,
+     reaction: r.reaction ?? null,
+@@ -104,7 +114,8 @@ export async function getStories(meId: string, userId: string, onlyActive = true
+   }));
+ }
+ 
+-export async function createStory(meId: string, rawText: unknown, media: Media | null, rawMentions: unknown = []) {
++export async function createStory(meId: string, rawText: unknown, media: Media | null, rawMentions: unknown = [], music: PostMusic | null = null) {
++  await ensureStories();
+   if (!media) return { error: 'Pilih foto atau video dulu' } as const;
+   const text = typeof rawText === 'string' ? rawText.replace(/\r\n/g, '\n').trim().slice(0, MAX_STORY_TEXT) : '';
+   const id = randomUUID();
+@@ -113,8 +124,8 @@ export async function createStory(meId: string, rawText: unknown, media: Media |
+   const now = Date.now();
+   await sql.begin(async (tx) => {
+     await tx`
+-      insert into stories (id, author_id, text, media_type, media_file, media_w, media_h, created_at)
+-      values (${id}, ${meId}, ${text}, ${media.type}, ${media.file}, ${media.w ?? null}, ${media.h ?? null}, ${now})`;
++      insert into stories (id, author_id, text, media_type, media_file, media_w, media_h, created_at, music)
++      values (${id}, ${meId}, ${text}, ${media.type}, ${media.file}, ${media.w ?? null}, ${media.h ?? null}, ${now}, ${music ? tx.json(music as never) : null})`;
+     for (const uid of valid) {
+       await tx`insert into story_mentions (story_id, user_id, created_at) values (${id}, ${uid}, ${now}) on conflict do nothing`;
+     }
+@@ -140,17 +151,18 @@ type Fail = { error: string; status: number };
+ 
+ /** "Tambahkan ke story-mu": salin story yang menyebutmu jadi story baru milikmu (tampilan kartu). */
+ export async function shareMention(me: PublicUser, id: string): Promise<{ id: string } | Fail> {
+-  const [s] = await sql<Row[]>`select author_id, media_type, media_file, media_w, media_h, created_at from stories where id = ${id}`;
+-  if (!s || Number(s.createdAt) <= cutoff()) return { error: 'Story sudah berakhir', status: 404 };
++  await ensureStories();
++  const [s] = await sql<Row[]>`select author_id, media_type, media_file, media_w, media_h, created_at, music, deleted_at from stories where id = ${id}`;
++  if (!s || s.deletedAt || Number(s.createdAt) <= cutoff()) return { error: 'Story sudah berakhir', status: 404 };
+   if (s.authorId === me.id) return { error: 'Ini story-mu sendiri', status: 400 };
+   const [m] = await sql`select 1 from story_mentions where story_id = ${id} and user_id = ${me.id}`;
+   if (!m) return { error: 'Hanya orang yang disebut yang bisa menambahkan story ini', status: 403 };
+-  const [dup] = await sql`select 1 from stories where reshare_of = ${id} and author_id = ${me.id}`;
++  const [dup] = await sql`select 1 from stories where reshare_of = ${id} and author_id = ${me.id} and deleted_at is null`;
+   if (dup) return { error: 'Sudah ada di story-mu', status: 409 };
+   const newId = randomUUID();
+   await sql`
+-    insert into stories (id, author_id, text, media_type, media_file, media_w, media_h, created_at, reshare_of, reshare_user)
+-    values (${newId}, ${me.id}, '', ${s.mediaType}, ${s.mediaFile}, ${s.mediaW}, ${s.mediaH}, ${Date.now()}, ${id}, ${s.authorId})`;
++    insert into stories (id, author_id, text, media_type, media_file, media_w, media_h, created_at, reshare_of, reshare_user, music)
++    values (${newId}, ${me.id}, '', ${s.mediaType}, ${s.mediaFile}, ${s.mediaW}, ${s.mediaH}, ${Date.now()}, ${id}, ${s.authorId}, ${s.music ? sql.json(s.music as never) : null})`;
+   return { id: newId };
+ }
+ 
+@@ -169,27 +181,36 @@ export async function removeMention(meId: string, id: string, userId: string) {
+ }
+ 
+ export async function deleteStory(me: PublicUser, id: string) {
+-  const [s] = await sql<Row[]>`select author_id, media_file from stories where id = ${id}`;
++  await ensureStories();
++  const [s] = await sql<Row[]>`select author_id, media_file, created_at, deleted_at from stories where id = ${id}`;
+   if (!s || (s.authorId !== me.id && me.role !== 'admin')) return false;
++  // Pemilik menghapus story yang belum 24 jam: cukup disembunyikan, tetap ada di arsip.
++  // Hapus dari arsip, atau dihapus admin (moderasi), baru benar-benar hilang.
++  if (s.authorId === me.id && !s.deletedAt && Number(s.createdAt) > cutoff()) {
++    await sql`update stories set deleted_at = ${Date.now()} where id = ${id}`;
++    return 'archived' as const;
++  }
+   await sql`delete from stories where id = ${id}`;
+   // File dipakai bersama oleh story hasil "Tambahkan ke story-mu", jadi hapus hanya kalau sudah tidak dipakai.
+   const [used] = await sql`select 1 from stories where media_file = ${s.mediaFile} limit 1`;
+   if (!used) await removeUpload(s.mediaFile);
+-  return true;
++  return 'removed' as const;
+ }
+ 
+ /** Catat bahwa kamu sudah melihat story orang lain (yang masih aktif). */
+ export async function markViewed(meId: string, id: string) {
++  await ensureStories();
+   await sql`
+     insert into story_views (story_id, user_id, viewed_at)
+     select ${id}, ${meId}, ${Date.now()}
+-    where exists (select 1 from stories where id = ${id} and author_id <> ${meId} and created_at > ${cutoff()})
++    where exists (select 1 from stories where id = ${id} and author_id <> ${meId} and created_at > ${cutoff()} and deleted_at is null)
+     on conflict do nothing`;
+ }
+ 
+ /** Pasang / ganti / lepas reaksi (emoji sama = lepas). Mengembalikan null kalau tidak boleh. */
+ export async function reactToStory(meId: string, id: string, emoji: string) {
+-  const [s] = await sql<Row[]>`select author_id, created_at from stories where id = ${id}`;
++  await ensureStories();
++  const [s] = await sql<Row[]>`select author_id, created_at from stories where id = ${id} and deleted_at is null`;
+   if (!s || s.authorId === meId || Number(s.createdAt) <= cutoff()) return null;
+   const del = await sql`delete from story_likes where story_id = ${id} and user_id = ${meId} and emoji = ${emoji} returning 1`;
+   if (del.length) return { reaction: null };
+@@ -202,7 +223,8 @@ export async function reactToStory(meId: string, id: string, emoji: string) {
+ 
+ /** Pemilik story aktif milik orang lain, atau null. */
+ export async function replyTarget(meId: string, id: string): Promise<string | null> {
+-  const [s] = await sql<Row[]>`select author_id from stories where id = ${id} and author_id <> ${meId} and created_at > ${cutoff()}`;
++  await ensureStories();
++  const [s] = await sql<Row[]>`select author_id from stories where id = ${id} and author_id <> ${meId} and created_at > ${cutoff()} and deleted_at is null`;
+   return s?.authorId ?? null;
+ }
+ 
+diff --git a/src/lib/storiesDb.ts b/src/lib/storiesDb.ts
+new file mode 100644
+index 0000000..e434c89
+--- /dev/null
++++ b/src/lib/storiesDb.ts
+@@ -0,0 +1,10 @@
++import { sql } from './db';
++import { once } from './once';
++
++let ready: Promise<void> | null = null;
++/** Kolom arsip (hapus lembut) dan lagu untuk story. */
++export const ensureStories = () =>
++  (ready ??= once('stories-1', async () => {
++    await sql`alter table stories add column if not exists deleted_at bigint`;
++    await sql`alter table stories add column if not exists music jsonb`;
++  }).catch((e) => { ready = null; throw e; }));
+diff --git a/src/lib/wrapped.ts b/src/lib/wrapped.ts
+index 99760f8..f273ced 100644
+--- a/src/lib/wrapped.ts
++++ b/src/lib/wrapped.ts
+@@ -1,3 +1,4 @@
++import { ensureStories } from './storiesDb';
+ import { sql } from './db';
+ import { ensureExtras } from './extras';
+ import { GONE, rowMedia, rowUser, userCols } from './queries';
+@@ -34,6 +35,7 @@ export interface WrappedData {
+ /** Ringkasan satu tahun: siswa paling aktif, foto dengan reaksi terbanyak, jumlah story, dan reels terbanyak. */
+ export async function getWrapped(year: number): Promise<WrappedData> {
+   await ensureExtras();
++  await ensureStories();
+   const [from, to] = yearRange(year);
+   const now = Date.now();
+   const live = sql`(p.expires_at is null or p.expires_at > ${now}) and not p.hidden and not p.private and p.space <> 'info'`;
+@@ -42,7 +44,7 @@ export async function getWrapped(year: number): Promise<WrappedData> {
+     sql<Row[]>`select
+       (select count(*) from posts p where p.created_at >= ${from} and p.created_at < ${to} and ${live})::int as posts,
+       (select count(*) from comments c where c.created_at >= ${from} and c.created_at < ${to} and not c.guest)::int as comments,
+-      (select count(*) from stories s where s.created_at >= ${from} and s.created_at < ${to})::int as stories,
++      (select count(*) from stories s where s.created_at >= ${from} and s.created_at < ${to} and s.deleted_at is null)::int as stories,
+       (select count(*) from posts p where p.created_at >= ${from} and p.created_at < ${to} and p.media_type = 'video' and ${live})::int as reels`,
+     sql<Row[]>`
+       select ${userCols()},
+@@ -55,13 +57,13 @@ export async function getWrapped(year: number): Promise<WrappedData> {
+         union all
+         select c.author_id, 'comment' from comments c where c.created_at >= ${from} and c.created_at < ${to} and not c.guest
+         union all
+-        select s.author_id, 'story' from stories s where s.created_at >= ${from} and s.created_at < ${to}
++        select s.author_id, 'story' from stories s where s.created_at >= ${from} and s.created_at < ${to} and s.deleted_at is null
+       ) x join users u on u.id = x.uid
+       group by u.id order by total desc, u.name asc limit 5`,
+     sql<Row[]>`
+-      select ${userCols()}, count(*)::int as n, (select count(distinct author_id) from stories where created_at >= ${from} and created_at < ${to})::int as makers
++      select ${userCols()}, count(*)::int as n, (select count(distinct author_id) from stories where created_at >= ${from} and created_at < ${to} and deleted_at is null)::int as makers
+       from stories s join users u on u.id = s.author_id
+-      where s.created_at >= ${from} and s.created_at < ${to}
++      where s.created_at >= ${from} and s.created_at < ${to} and s.deleted_at is null
+       group by u.id order by n desc, u.name asc limit 1`,
+     sql<Row[]>`
+       select p.id, p.text, p.media_type, p.media_file, p.media_w, p.media_h, ${userCols()},
+@@ -87,7 +89,7 @@ export async function getWrapped(year: number): Promise<WrappedData> {
+           where v.viewed_at >= ${from} and v.viewed_at < ${to} and p.media_type is not null
+         union all
+         select s.media_type from story_views v join stories s on s.id = v.story_id
+-          where v.viewed_at >= ${from} and v.viewed_at < ${to}
++          where v.viewed_at >= ${from} and v.viewed_at < ${to} and s.deleted_at is null
+       ) x group by t`,
+   ]);
+   const viewOf = (t: string) => Number(viewRows.find((r) => r.t === t)?.n ?? 0);
+diff --git a/supabase/schema.sql b/supabase/schema.sql
+index 194f861..2d421b1 100644
+--- a/supabase/schema.sql
++++ b/supabase/schema.sql
+@@ -337,3 +337,7 @@ create table if not exists message_hidden (
+ );
+ create index if not exists message_hidden_user_idx on message_hidden (user_id);
+ alter table message_hidden enable row level security;
++
++-- Arsip story yang dihapus + lagu di story
++alter table stories add column if not exists deleted_at bigint;
++alter table stories add column if not exists music jsonb;
+diff --git a/supabase/story-arsip-lagu.sql b/supabase/story-arsip-lagu.sql
+new file mode 100644
+index 0000000..ad20a3b
+--- /dev/null
++++ b/supabase/story-arsip-lagu.sql
+@@ -0,0 +1,3 @@
++-- Arsip story yang dihapus + lagu di story
++alter table stories add column if not exists deleted_at bigint;
++alter table stories add column if not exists music jsonb;

@@ -1,13 +1,13 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { ArrowLeft, ImagePlus, Lock, SendHorizonal, Trash2, TriangleAlert, X } from 'lucide-react';
-import Link from 'next/link';
+import { ImagePlus, Lock, SendHorizonal, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChannelInfo, ChannelMessage } from '@/lib/channels';
 import { clock, dayLabel, sameDay } from '@/lib/format';
 import { uploadMedia } from '@/lib/media';
-import { ChannelAvatar } from './ChannelAvatar';
+import { chatStyle, useChatPrefs, wallCss } from '@/lib/chatPrefs';
+import { ChatHeader } from './ChatHeader';
 import { ChannelInfoSheet } from './ChannelInfo';
 import { MediaView } from './MediaView';
 import { RichText } from './RichText';
@@ -26,6 +26,8 @@ export function ChannelRoom({
   const [msgs, setMsgs] = useState<Msg[]>(initialMessages);
   const [text, setText] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
+  const [prefs, savePrefs] = useChatPrefs(channelId);
+  const [found, setFound] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [attach, setAttach] = useState<File | null>(null);
   const [attachUrl, setAttachUrl] = useState<string | null>(null);
@@ -181,24 +183,22 @@ export function ChannelRoom({
 
   return (
     <div className="fixed inset-0 z-50 bg-black">
-      <div className="mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10 bg-black">
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-white/10 bg-black/80 px-2 backdrop-blur-xl">
-          <Link href="/saluran" aria-label="Kembali ke daftar saluran" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
-            <ArrowLeft size={20} />
-          </Link>
-          <button onClick={() => setInfoOpen(true)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pr-2 hover:bg-white/5" aria-label="Info saluran">
-            <ChannelAvatar size={40} avatar={channel.avatar} />
-            <div className="min-w-0 text-left leading-tight">
-              <p className="truncate text-[17px] font-extrabold">{channel.name}</p>
-              <p className="truncate text-[13px] text-white/50">{channel.members} pengikut</p>
-            </div>
-          </button>
-        </header>
+      <div className="relative mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10" style={{ ...chatStyle(prefs), background: wallCss(prefs.wall) }}>
+        <ChatHeader
+          back="/saluran"
+          title={prefs.nick || channel.name}
+          subtitle={`${channel.members} pengikut`}
+          onTitle={() => setInfoOpen(true)}
+          messages={msgs}
+          onJump={(id) => { setFound(id); stick.current = false; document.getElementById(`msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
+          prefs={prefs}
+          save={savePrefs}
+        />
 
         <div
           ref={scroller}
           onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140; }}
-          className="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
+          className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-[calc(max(env(safe-area-inset-top),10px)+60px)]"
         >
           {msgs.length === 0 && (
             <p className="px-6 py-16 text-center text-sm text-white/45">
@@ -209,12 +209,12 @@ export function ChannelRoom({
             const prev = msgs[i - 1];
             const newDay = !prev || !sameDay(prev.createdAt, m.createdAt);
             return (
-              <div key={m.id}>
-                {newDay && <p className="my-3 text-center text-[12px] font-semibold text-white/35" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>}
+              <div key={m.id} id={`msg-${m.id}`} className={`rounded-xl ${found === m.id ? 'bg-white/15' : ''}`}>
+                {newDay && <p className="mx-auto my-3 w-fit rounded-full bg-black/40 px-3 py-0.5 text-center text-[12px] font-semibold text-white/60" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>}
                 <div className="mt-2 flex flex-col items-center">
                   <div
                     onClick={() => admin && !isTemp(m) && setSelected((s) => (s === m.id ? null : m.id))}
-                    className={`max-w-[88%] overflow-hidden whitespace-pre-wrap break-words rounded-[20px] bg-white/10 text-[15px] leading-snug ${m.media ? 'w-[min(78vw,360px)] p-1' : 'px-3.5 py-2'} ${admin && !isTemp(m) ? 'cursor-pointer' : ''} ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 ring-1 ring-red-400/50' : ''} ${selected === m.id ? 'ring-1 ring-white/40' : ''}`}
+                    className={`max-w-[88%] overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r)] bg-[var(--them)] text-[15px] leading-snug ${m.media ? 'w-[min(78vw,360px)] p-1' : 'px-3.5 py-2'} ${admin && !isTemp(m) ? 'cursor-pointer' : ''} ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 ring-1 ring-red-400/50' : ''} ${selected === m.id ? 'ring-1 ring-white/40' : ''}`}
                   >
                     {m.media && (
                       <div className="relative" onClick={(e) => e.stopPropagation()}>

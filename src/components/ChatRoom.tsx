@@ -1,7 +1,6 @@
 'use client';
 import { AppleEmoji } from './AppleEmoji';
-import { ArrowLeft, Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
-import Link from 'next/link';
+import { Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clock, dayLabel, handleOf, lastSeenLabel, sameDay } from '@/lib/format';
@@ -9,7 +8,8 @@ import { mediaUrl, uploadMedia } from '@/lib/media';
 import type { ChatInfo, MessageView, Presence, ReactionView, ReplyRef } from '@/lib/social';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
-import { GroupAvatar } from './GroupAvatar';
+import { chatStyle, useChatPrefs, wallCss } from '@/lib/chatPrefs';
+import { ChatHeader } from './ChatHeader';
 import { GroupInfo } from './GroupInfo';
 import { MediaView } from './MediaView';
 import { MessageMenu } from './MessageMenu';
@@ -81,6 +81,8 @@ export function ChatRoom({
   const [note, setNote] = useState<string | null>(null);
   const [secretOn, setSecretOn] = useState(false);
   const myAlias = chat.myAlias;
+  const [prefs, savePrefs] = useChatPrefs(chatId);
+  const [found, setFound] = useState<string | null>(null);
   const asSecret = secretOn && !!myAlias;
   const [attach, setAttach] = useState<File | null>(null);
   const [attachUrl, setAttachUrl] = useState<string | null>(null);
@@ -403,42 +405,21 @@ export function ChatRoom({
     : seen?.lastSeen ? lastSeenLabel(seen.lastSeen)
     : chat.other ? handleOf(chat.other) : '';
 
-  const headerBody = (
-    <>
-      {chat.other ? (
-        <span className="relative shrink-0">
-          <Avatar user={chat.other} size={40} />
-          {seen?.online && <span role="img" aria-label="online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-black bg-green-400" />}
-        </span>
-      ) : <GroupAvatar size={40} avatar={chat.avatar} />}
-      <div className="min-w-0 text-left leading-tight">
-        {chat.other
-          ? <UserName user={chat.other} className="text-[17px] font-extrabold" badge={16} />
-          : <p className="truncate text-[17px] font-extrabold">{chat.title}</p>}
-        <p className={`truncate text-[13px] ${typingLabel || seen?.online ? 'text-green-400' : 'text-white/50'}`} aria-live="polite" suppressHydrationWarning>
-          {typingLabel ?? statusLabel}
-        </p>
-      </div>
-    </>
-  );
-
   return (
     <div className="fixed inset-0 z-50 bg-black">
-      <div className="mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10 bg-black">
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-white/10 bg-black/80 px-2 backdrop-blur-xl">
-          <Link href="/chat" aria-label="Kembali ke daftar pesan" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
-            <ArrowLeft size={20} />
-          </Link>
-          {isGroup ? (
-            <button onClick={() => setInfoOpen(true)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pr-2 hover:bg-white/5" aria-label="Info grup">
-              {headerBody}
-            </button>
-          ) : profileHref ? (
-            <Link href={profileHref} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pr-2 hover:bg-white/5">{headerBody}</Link>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-3 py-1">{headerBody}</div>
-          )}
-        </header>
+      <div className="relative mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10" style={{ ...chatStyle(prefs), background: wallCss(prefs.wall) }}>
+        <ChatHeader
+          back="/chat"
+          title={prefs.nick || (chat.other ? <UserName user={chat.other} badge={15} /> : chat.title)}
+          subtitle={typingLabel ?? statusLabel}
+          live={!!typingLabel || !!seen?.online}
+          href={isGroup ? null : profileHref}
+          onTitle={isGroup ? () => setInfoOpen(true) : undefined}
+          messages={msgs}
+          onJump={(id) => { setFound(id); stick.current = false; document.getElementById(`msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
+          prefs={prefs}
+          save={(p) => savePrefs(p)}
+        />
 
         <div
           ref={scroller}
@@ -446,11 +427,11 @@ export function ChatRoom({
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
           }}
-          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4"
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-4 pt-[calc(max(env(safe-area-inset-top),10px)+60px)]"
         >
           {msgs.length === 0 && (
             <p className="px-6 py-16 text-center text-sm text-white/45">
-              Belum ada pesan. Sapa {isGroup ? 'grupmu' : chat.other?.name.split(' ')[0] ?? 'temanmu'} duluan 👋
+              Belum ada pesan. Sapa {isGroup ? 'grupmu' : prefs.nick || chat.other?.name.split(' ')[0] ?? 'temanmu'} duluan 👋
             </p>
           )}
           {msgs.map((m, i) => {
@@ -460,12 +441,12 @@ export function ChatRoom({
             const groupedWithPrev = !!prev && !newDay && !prev.system && !m.system && prev.sender.id === m.sender.id;
             const groupedWithNext = !!next && sameDay(next.createdAt, m.createdAt) && !next.system && !m.system && next.sender.id === m.sender.id;
             return (
-              <div key={m.id} id={`msg-${m.id}`} className={`rounded-xl transition-colors duration-500 ${flash === m.id ? 'bg-white/15' : ''}`}>
+              <div key={m.id} id={`msg-${m.id}`} className={`rounded-xl transition-colors duration-500 ${flash === m.id || found === m.id ? 'bg-white/15' : ''}`}>
                 {newDay && (
-                  <p className="my-3 text-center text-[12px] font-semibold text-white/35" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>
+                  <p className="mx-auto my-3 w-fit rounded-full bg-black/40 px-3 py-0.5 text-center text-[12px] font-semibold text-white/60" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>
                 )}
                 {m.system ? (
-                  <p className="my-2 px-6 text-center text-[12.5px] text-white/45">{m.text}</p>
+                  <p className="mx-auto my-2 w-fit rounded-2xl bg-black/40 px-4 py-1 text-center text-[12.5px] text-white/60">{m.text}</p>
                 ) : (
                   <Bubble
                     m={m}
@@ -487,7 +468,7 @@ export function ChatRoom({
             );
           })}
           {someoneTyping && (
-            <div className="mt-2.5 flex w-fit gap-1 rounded-[20px] rounded-bl-md bg-white/10 px-4 py-3.5" aria-hidden>
+            <div className="mt-2.5 flex w-fit gap-1 rounded-[var(--r)] rounded-bl-[var(--tail)] bg-[var(--them)] px-4 py-3.5" aria-hidden>
               {[0, 150, 300].map((d) => (
                 <span key={d} className="h-2 w-2 rounded-full bg-white/60 motion-safe:animate-bounce" style={{ animationDelay: `${d}ms` }} />
               ))}
@@ -786,8 +767,8 @@ function BubbleBody({
       <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
         {secretTag || (showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>)}
         <div
-          className={`overflow-hidden whitespace-pre-wrap break-words rounded-[20px] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media ? 'w-[min(72vw,320px)] p-1' : 'px-3.5 py-2'} ${
-            mine ? 'rounded-br-md bg-white text-black' : 'rounded-bl-md bg-white/10'
+          className={`overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r)] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media ? 'w-[min(72vw,320px)] p-1' : 'px-3.5 py-2'} ${
+            mine ? 'rounded-br-[var(--tail)] bg-[var(--me)] text-black' : 'rounded-bl-[var(--tail)] bg-[var(--them)]'
           } ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 !text-white ring-1 ring-red-400/50' : ''}`}
         >
           {m.story?.kind === 'mention' && <StoryMentionCard story={m.story} mine={mine} />}

@@ -1,0 +1,488 @@
+diff -ruN a/src/components/ChannelRoom.tsx b/src/components/ChannelRoom.tsx
+--- a/src/components/ChannelRoom.tsx	2026-12-24 16:07:32.222107695 +0000
++++ b/src/components/ChannelRoom.tsx	2026-12-24 16:07:32.227881681 +0000
+@@ -1,13 +1,13 @@
+ 'use client';
+ import { confirmBox } from '@/lib/dialog';
+-import { ArrowLeft, ImagePlus, Lock, SendHorizonal, Trash2, TriangleAlert, X } from 'lucide-react';
+-import Link from 'next/link';
++import { ImagePlus, Lock, SendHorizonal, Trash2, TriangleAlert, X } from 'lucide-react';
+ import { useRouter } from 'next/navigation';
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+ import type { ChannelInfo, ChannelMessage } from '@/lib/channels';
+ import { clock, dayLabel, sameDay } from '@/lib/format';
+ import { uploadMedia } from '@/lib/media';
+-import { ChannelAvatar } from './ChannelAvatar';
++import { chatStyle, useChatPrefs, wallCss } from '@/lib/chatPrefs';
++import { ChatHeader } from './ChatHeader';
+ import { ChannelInfoSheet } from './ChannelInfo';
+ import { MediaView } from './MediaView';
+ import { RichText } from './RichText';
+@@ -26,6 +26,8 @@
+   const [msgs, setMsgs] = useState<Msg[]>(initialMessages);
+   const [text, setText] = useState('');
+   const [infoOpen, setInfoOpen] = useState(false);
++  const [prefs, savePrefs] = useChatPrefs(channelId);
++  const [found, setFound] = useState<string | null>(null);
+   const [selected, setSelected] = useState<string | null>(null);
+   const [attach, setAttach] = useState<File | null>(null);
+   const [attachUrl, setAttachUrl] = useState<string | null>(null);
+@@ -181,24 +183,22 @@
+ 
+   return (
+     <div className="fixed inset-0 z-50 bg-black">
+-      <div className="mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10 bg-black">
+-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-white/10 bg-black/80 px-2 backdrop-blur-xl">
+-          <Link href="/saluran" aria-label="Kembali ke daftar saluran" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
+-            <ArrowLeft size={20} />
+-          </Link>
+-          <button onClick={() => setInfoOpen(true)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pr-2 hover:bg-white/5" aria-label="Info saluran">
+-            <ChannelAvatar size={40} avatar={channel.avatar} />
+-            <div className="min-w-0 text-left leading-tight">
+-              <p className="truncate text-[17px] font-extrabold">{channel.name}</p>
+-              <p className="truncate text-[13px] text-white/50">{channel.members} pengikut</p>
+-            </div>
+-          </button>
+-        </header>
++      <div className="relative mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10" style={{ ...chatStyle(prefs), background: wallCss(prefs.wall) }}>
++        <ChatHeader
++          back="/saluran"
++          title={prefs.nick || channel.name}
++          subtitle={`${channel.members} pengikut`}
++          onTitle={() => setInfoOpen(true)}
++          messages={msgs}
++          onJump={(id) => { setFound(id); stick.current = false; document.getElementById(`msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
++          prefs={prefs}
++          save={savePrefs}
++        />
+ 
+         <div
+           ref={scroller}
+           onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140; }}
+-          className="flex-1 overflow-y-auto overscroll-contain px-3 py-4"
++          className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-[calc(max(env(safe-area-inset-top),10px)+60px)]"
+         >
+           {msgs.length === 0 && (
+             <p className="px-6 py-16 text-center text-sm text-white/45">
+@@ -209,12 +209,12 @@
+             const prev = msgs[i - 1];
+             const newDay = !prev || !sameDay(prev.createdAt, m.createdAt);
+             return (
+-              <div key={m.id}>
+-                {newDay && <p className="my-3 text-center text-[12px] font-semibold text-white/35" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>}
++              <div key={m.id} id={`msg-${m.id}`} className={`rounded-xl ${found === m.id ? 'bg-white/15' : ''}`}>
++                {newDay && <p className="mx-auto my-3 w-fit rounded-full bg-black/40 px-3 py-0.5 text-center text-[12px] font-semibold text-white/60" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>}
+                 <div className="mt-2 flex flex-col items-center">
+                   <div
+                     onClick={() => admin && !isTemp(m) && setSelected((s) => (s === m.id ? null : m.id))}
+-                    className={`max-w-[88%] overflow-hidden whitespace-pre-wrap break-words rounded-[20px] bg-white/10 text-[15px] leading-snug ${m.media ? 'w-[min(78vw,360px)] p-1' : 'px-3.5 py-2'} ${admin && !isTemp(m) ? 'cursor-pointer' : ''} ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 ring-1 ring-red-400/50' : ''} ${selected === m.id ? 'ring-1 ring-white/40' : ''}`}
++                    className={`max-w-[88%] overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r)] bg-[var(--them)] text-[15px] leading-snug ${m.media ? 'w-[min(78vw,360px)] p-1' : 'px-3.5 py-2'} ${admin && !isTemp(m) ? 'cursor-pointer' : ''} ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 ring-1 ring-red-400/50' : ''} ${selected === m.id ? 'ring-1 ring-white/40' : ''}`}
+                   >
+                     {m.media && (
+                       <div className="relative" onClick={(e) => e.stopPropagation()}>
+diff -ruN a/src/components/ChatHeader.tsx b/src/components/ChatHeader.tsx
+--- a/src/components/ChatHeader.tsx	1970-01-01 00:00:00.000000000 +0000
++++ b/src/components/ChatHeader.tsx	2026-12-24 16:07:32.228537224 +0000
+@@ -0,0 +1,170 @@
++'use client';
++import { ChevronDown, ChevronLeft, ChevronUp, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Search, X } from 'lucide-react';
++import Link from 'next/link';
++import { useEffect, useRef, useState } from 'react';
++import { ChatPrefs, COLORS, SHAPES, WALLS, wallCss } from '@/lib/chatPrefs';
++
++const PILL = 'pointer-events-auto rounded-full border border-white/10 bg-neutral-900/85 shadow-lg backdrop-blur-xl';
++const ICON = 'grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10 disabled:opacity-30';
++
++/** Perkecil foto supaya muat disimpan sebagai wallpaper di perangkat. */
++async function shrink(file: File) {
++  const img = await createImageBitmap(file);
++  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
++  const c = document.createElement('canvas');
++  c.width = Math.round(img.width * k);
++  c.height = Math.round(img.height * k);
++  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
++  return c.toDataURL('image/jpeg', 0.72);
++}
++
++export function ChatHeader({
++  back, title, subtitle, live, onTitle, href, messages, onJump, prefs, save,
++}: {
++  back: string;
++  title: React.ReactNode;
++  subtitle: React.ReactNode;
++  live?: boolean;
++  onTitle?: () => void;
++  href?: string | null;
++  messages: { id: string; text: string; deleted?: boolean }[];
++  onJump: (id: string) => void;
++  prefs: ChatPrefs;
++  save: (p: ChatPrefs) => boolean;
++}) {
++  const [unread, setUnread] = useState(0);
++  const [menu, setMenu] = useState(false);
++  const [sheet, setSheet] = useState<'wall' | 'nick' | 'bubble' | null>(null);
++  const [q, setQ] = useState<string | null>(null);
++  const [at, setAt] = useState(0);
++  const [nick, setNick] = useState('');
++  const [error, setError] = useState('');
++  const file = useRef<HTMLInputElement>(null);
++
++  useEffect(() => {
++    let stop = false;
++    const load = async () => {
++      if (document.hidden) return;
++      const res = await fetch('/api/chats/unread', { cache: 'no-store' }).catch(() => null);
++      if (res?.ok && !stop) setUnread((await res.json()).count ?? 0);
++    };
++    void load();
++    const t = setInterval(load, 5000);
++    return () => { stop = true; clearInterval(t); };
++  }, []);
++
++  // Hasil pencarian, terbaru lebih dulu.
++  const needle = q?.trim().toLowerCase() ?? '';
++  const hits = needle ? messages.filter((m) => !m.deleted && m.text.toLowerCase().includes(needle)).map((m) => m.id).reverse() : [];
++  const index = Math.min(at, Math.max(hits.length - 1, 0));
++  const current = hits[index];
++  const jumpRef = useRef(onJump);
++  jumpRef.current = onJump;
++  useEffect(() => { if (current) jumpRef.current(current); }, [current]);
++
++  const open = (s: 'wall' | 'nick' | 'bubble') => { setMenu(false); setError(''); setNick(prefs.nick ?? ''); setSheet(s); };
++  const apply = (p: ChatPrefs) => setError(save(p) ? '' : 'Tidak bisa disimpan: penyimpanan perangkat penuh atau diblokir.');
++
++  const body = (
++    <div className="min-w-0 px-5 text-center leading-tight">
++      <div className="truncate text-[16px] font-extrabold">{title}</div>
++      <p className={`truncate text-[12.5px] ${live ? 'text-green-400' : 'text-white/55'}`} suppressHydrationWarning>{subtitle}</p>
++    </div>
++  );
++  const titleClass = `${PILL} flex h-12 min-w-0 max-w-full items-center justify-center`;
++
++  return (
++    <>
++      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-2.5 pt-[max(env(safe-area-inset-top),10px)]">
++        {q === null ? (
++          <>
++            <Link href={back} aria-label="Kembali" className={`${PILL} flex h-12 min-w-12 shrink-0 items-center justify-center gap-1 px-2`}>
++              <ChevronLeft size={24} />
++              {unread > 0 && <span className="mr-1 rounded-full bg-white px-1.5 text-[13px] font-extrabold leading-5 text-black">{unread > 99 ? '99+' : unread}</span>}
++            </Link>
++            <div className="flex min-w-0 flex-1 justify-center">
++              {href ? <Link href={href} className={titleClass}>{body}</Link> : <button type="button" onClick={onTitle} className={titleClass}>{body}</button>}
++            </div>
++            <div className={`${PILL} flex h-12 shrink-0 items-center px-0.5`}>
++              <button type="button" onClick={() => { setMenu(false); setQ(''); setAt(0); }} aria-label="Cari pesan" className={ICON}><Search size={21} /></button>
++              <button type="button" onClick={() => setMenu((v) => !v)} aria-label="Menu chat" aria-expanded={menu} className={ICON}><MoreHorizontal size={22} /></button>
++            </div>
++          </>
++        ) : (
++          <div className={`${PILL} flex h-12 w-full items-center pl-4 pr-0.5`}>
++            <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} placeholder="Cari pesan…" aria-label="Cari pesan" className="min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
++            <span className="shrink-0 px-1 text-[12px] text-white/55" aria-live="polite">{needle ? (hits.length ? `${index + 1}/${hits.length}` : 'Tidak ada') : ''}</span>
++            <button type="button" aria-label="Hasil lebih lama" disabled={index >= hits.length - 1} onClick={() => setAt(index + 1)} className={ICON}><ChevronUp size={20} /></button>
++            <button type="button" aria-label="Hasil lebih baru" disabled={index === 0} onClick={() => setAt(index - 1)} className={ICON}><ChevronDown size={20} /></button>
++            <button type="button" aria-label="Tutup pencarian" onClick={() => setQ(null)} className={ICON}><X size={20} /></button>
++          </div>
++        )}
++      </header>
++
++      {menu && (
++        <>
++          <button type="button" aria-label="Tutup menu" onClick={() => setMenu(false)} className="fixed inset-0 z-40 cursor-default" />
++          <div className="absolute right-2.5 top-[calc(max(env(safe-area-inset-top),10px)+56px)] z-50 w-56 overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 py-1 shadow-2xl">
++            {([['wall', 'Ubah wallpaper', ImageIcon], ['nick', 'Ganti nama chat', Pencil], ['bubble', 'Ganti bubble chat', MessageSquare]] as const).map(([id, label, Icon]) => (
++              <button key={id} type="button" onClick={() => open(id)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-semibold hover:bg-white/10">
++                <Icon size={18} /> {label}
++              </button>
++            ))}
++          </div>
++        </>
++      )}
++
++      {sheet && (
++        <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/50" onClick={() => setSheet(null)}>
++          <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-t-3xl border border-white/10 bg-neutral-900 p-5 pb-[max(env(safe-area-inset-bottom),20px)]">
++            <div className="mb-4 flex items-center justify-between">
++              <h2 className="text-[17px] font-extrabold">{sheet === 'wall' ? 'Wallpaper' : sheet === 'nick' ? 'Nama chat' : 'Bubble chat'}</h2>
++              <button type="button" onClick={() => setSheet(null)} aria-label="Tutup" className={ICON}><X size={20} /></button>
++            </div>
++
++            {sheet === 'wall' && (
++              <>
++                <div className="grid grid-cols-3 gap-2">
++                  {WALLS.map((w) => (
++                    <button key={w.id} type="button" onClick={() => apply({ wall: w.id })} className={`flex h-24 items-end justify-center rounded-2xl border-2 pb-2 text-[12px] font-bold ${(prefs.wall ?? 'hitam') === w.id ? 'border-white' : 'border-white/15'}`} style={{ background: wallCss(w.id) }}>{w.label}</button>
++                  ))}
++                </div>
++                <button type="button" onClick={() => file.current?.click()} className="mt-3 w-full rounded-full bg-white py-3 text-sm font-extrabold text-black">Pilih foto dari galeri</button>
++                <input ref={file} type="file" accept="image/*" hidden onChange={async (e) => {
++                  const f = e.target.files?.[0];
++                  e.target.value = '';
++                  if (!f) return;
++                  try { apply({ wall: await shrink(f) }); } catch { setError('Foto ini tidak bisa dibuka. Coba foto lain.'); }
++                }} />
++              </>
++            )}
++
++            {sheet === 'nick' && (
++              <form onSubmit={(e) => { e.preventDefault(); apply({ nick: nick.trim() }); setSheet(null); }}>
++                <input autoFocus value={nick} maxLength={40} onChange={(e) => setNick(e.target.value)} placeholder="Nama untuk chat ini" aria-label="Nama untuk chat ini" className="input" />
++                <p className="mt-2 text-[12.5px] text-white/50">Hanya kamu yang melihatnya. Kosongkan untuk memakai nama asli.</p>
++                <button type="submit" className="mt-3 w-full rounded-full bg-white py-3 text-sm font-extrabold text-black">Simpan nama</button>
++              </form>
++            )}
++
++            {sheet === 'bubble' && (
++              <>
++                <div className="flex justify-between">
++                  {COLORS.map((c) => (
++                    <button key={c.id} type="button" onClick={() => apply({ color: c.id })} aria-label={c.label} aria-pressed={(prefs.color ?? 'putih') === c.id} className={`h-11 w-11 rounded-full border-4 ${(prefs.color ?? 'putih') === c.id ? 'border-neutral-500' : 'border-transparent'}`} style={{ background: c.hex }} />
++                  ))}
++                </div>
++                <div className="mt-4 grid grid-cols-3 gap-2">
++                  {SHAPES.map((s) => (
++                    <button key={s.id} type="button" onClick={() => apply({ shape: s.id })} className={`border py-2.5 text-sm font-bold ${(prefs.shape ?? 'bulat') === s.id ? 'border-white bg-white/15' : 'border-white/15'}`} style={{ borderRadius: s.r, borderBottomRightRadius: s.tail }}>{s.label}</button>
++                  ))}
++                </div>
++              </>
++            )}
++            {error && <p role="alert" className="mt-3 text-[13px] text-red-400">{error}</p>}
++          </div>
++        </div>
++      )}
++    </>
++  );
++}
+diff -ruN a/src/components/ChatList.tsx b/src/components/ChatList.tsx
+--- a/src/components/ChatList.tsx	2026-12-24 16:07:32.222116792 +0000
++++ b/src/components/ChatList.tsx	2026-12-24 16:07:32.227890272 +0000
+@@ -2,6 +2,7 @@
+ import { MessageCircle } from 'lucide-react';
+ import Link from 'next/link';
+ import { useEffect, useState } from 'react';
++import { readPrefs } from '@/lib/chatPrefs';
+ import { timeAgo } from '@/lib/format';
+ import type { ChatSummary } from '@/lib/social';
+ import { Avatar } from './Avatar';
+@@ -11,6 +12,10 @@
+ export function ChatList({ initial }: { initial: ChatSummary[] }) {
+   const [chats, setChats] = useState(initial);
+ 
++  // Nama chat buatanmu (tersimpan di perangkat).
++  const [nicks, setNicks] = useState<Record<string, string | undefined>>({});
++  useEffect(() => setNicks(Object.fromEntries(chats.map((c) => [c.id, readPrefs(c.id).nick]))), [chats]);
++
+   // Segarkan tiap beberapa detik supaya pesan baru dan badge belum-dibaca muncul sendiri.
+   useEffect(() => {
+     let stop = false;
+@@ -44,9 +49,9 @@
+           </div>
+           <div className="min-w-0 flex-1 leading-tight">
+             <div className="flex items-baseline gap-2">
+-              {c.other
++              {c.other && !nicks[c.id]
+                 ? <UserName user={c.other} className={`flex-1 ${c.unread ? 'font-extrabold' : 'font-bold'}`} />
+-                : <span className={`min-w-0 flex-1 truncate ${c.unread ? 'font-extrabold' : 'font-bold'}`}>{c.title}</span>}
++                : <span className={`min-w-0 flex-1 truncate ${c.unread ? 'font-extrabold' : 'font-bold'}`}>{nicks[c.id] || c.title}</span>}
+               <span className="shrink-0 text-[13px] text-white/45" suppressHydrationWarning>{timeAgo(c.lastAt)}</span>
+             </div>
+             <div className="mt-1 flex items-center gap-2">
+diff -ruN a/src/components/ChatRoom.tsx b/src/components/ChatRoom.tsx
+--- a/src/components/ChatRoom.tsx	2026-12-24 16:07:32.222126937 +0000
++++ b/src/components/ChatRoom.tsx	2026-12-24 16:07:32.227896288 +0000
+@@ -1,7 +1,6 @@
+ 'use client';
+ import { AppleEmoji } from './AppleEmoji';
+-import { ArrowLeft, Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
+-import Link from 'next/link';
++import { Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
+ import { useRouter } from 'next/navigation';
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+ import { clock, dayLabel, handleOf, lastSeenLabel, sameDay } from '@/lib/format';
+@@ -9,7 +8,8 @@
+ import type { ChatInfo, MessageView, Presence, ReactionView, ReplyRef } from '@/lib/social';
+ import type { PublicUser } from '@/lib/types';
+ import { Avatar } from './Avatar';
+-import { GroupAvatar } from './GroupAvatar';
++import { chatStyle, useChatPrefs, wallCss } from '@/lib/chatPrefs';
++import { ChatHeader } from './ChatHeader';
+ import { GroupInfo } from './GroupInfo';
+ import { MediaView } from './MediaView';
+ import { MessageMenu } from './MessageMenu';
+@@ -81,6 +81,8 @@
+   const [note, setNote] = useState<string | null>(null);
+   const [secretOn, setSecretOn] = useState(false);
+   const myAlias = chat.myAlias;
++  const [prefs, savePrefs] = useChatPrefs(chatId);
++  const [found, setFound] = useState<string | null>(null);
+   const asSecret = secretOn && !!myAlias;
+   const [attach, setAttach] = useState<File | null>(null);
+   const [attachUrl, setAttachUrl] = useState<string | null>(null);
+@@ -403,42 +405,21 @@
+     : seen?.lastSeen ? lastSeenLabel(seen.lastSeen)
+     : chat.other ? handleOf(chat.other) : '';
+ 
+-  const headerBody = (
+-    <>
+-      {chat.other ? (
+-        <span className="relative shrink-0">
+-          <Avatar user={chat.other} size={40} />
+-          {seen?.online && <span role="img" aria-label="online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-black bg-green-400" />}
+-        </span>
+-      ) : <GroupAvatar size={40} avatar={chat.avatar} />}
+-      <div className="min-w-0 text-left leading-tight">
+-        {chat.other
+-          ? <UserName user={chat.other} className="text-[17px] font-extrabold" badge={16} />
+-          : <p className="truncate text-[17px] font-extrabold">{chat.title}</p>}
+-        <p className={`truncate text-[13px] ${typingLabel || seen?.online ? 'text-green-400' : 'text-white/50'}`} aria-live="polite" suppressHydrationWarning>
+-          {typingLabel ?? statusLabel}
+-        </p>
+-      </div>
+-    </>
+-  );
+-
+   return (
+     <div className="fixed inset-0 z-50 bg-black">
+-      <div className="mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10 bg-black">
+-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-white/10 bg-black/80 px-2 backdrop-blur-xl">
+-          <Link href="/chat" aria-label="Kembali ke daftar pesan" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
+-            <ArrowLeft size={20} />
+-          </Link>
+-          {isGroup ? (
+-            <button onClick={() => setInfoOpen(true)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pr-2 hover:bg-white/5" aria-label="Info grup">
+-              {headerBody}
+-            </button>
+-          ) : profileHref ? (
+-            <Link href={profileHref} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pr-2 hover:bg-white/5">{headerBody}</Link>
+-          ) : (
+-            <div className="flex min-w-0 flex-1 items-center gap-3 py-1">{headerBody}</div>
+-          )}
+-        </header>
++      <div className="relative mx-auto flex h-dvh max-w-xl flex-col border-x border-white/10" style={{ ...chatStyle(prefs), background: wallCss(prefs.wall) }}>
++        <ChatHeader
++          back="/chat"
++          title={prefs.nick || (chat.other ? <UserName user={chat.other} badge={15} /> : chat.title)}
++          subtitle={typingLabel ?? statusLabel}
++          live={!!typingLabel || !!seen?.online}
++          href={isGroup ? null : profileHref}
++          onTitle={isGroup ? () => setInfoOpen(true) : undefined}
++          messages={msgs}
++          onJump={(id) => { setFound(id); stick.current = false; document.getElementById(`msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
++          prefs={prefs}
++          save={(p) => savePrefs(p)}
++        />
+ 
+         <div
+           ref={scroller}
+@@ -446,11 +427,11 @@
+             const el = e.currentTarget;
+             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+           }}
+-          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4"
++          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-4 pt-[calc(max(env(safe-area-inset-top),10px)+60px)]"
+         >
+           {msgs.length === 0 && (
+             <p className="px-6 py-16 text-center text-sm text-white/45">
+-              Belum ada pesan. Sapa {isGroup ? 'grupmu' : chat.other?.name.split(' ')[0] ?? 'temanmu'} duluan 👋
++              Belum ada pesan. Sapa {isGroup ? 'grupmu' : prefs.nick || chat.other?.name.split(' ')[0] ?? 'temanmu'} duluan 👋
+             </p>
+           )}
+           {msgs.map((m, i) => {
+@@ -460,12 +441,12 @@
+             const groupedWithPrev = !!prev && !newDay && !prev.system && !m.system && prev.sender.id === m.sender.id;
+             const groupedWithNext = !!next && sameDay(next.createdAt, m.createdAt) && !next.system && !m.system && next.sender.id === m.sender.id;
+             return (
+-              <div key={m.id} id={`msg-${m.id}`} className={`rounded-xl transition-colors duration-500 ${flash === m.id ? 'bg-white/15' : ''}`}>
++              <div key={m.id} id={`msg-${m.id}`} className={`rounded-xl transition-colors duration-500 ${flash === m.id || found === m.id ? 'bg-white/15' : ''}`}>
+                 {newDay && (
+-                  <p className="my-3 text-center text-[12px] font-semibold text-white/35" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>
++                  <p className="mx-auto my-3 w-fit rounded-full bg-black/40 px-3 py-0.5 text-center text-[12px] font-semibold text-white/60" suppressHydrationWarning>{dayLabel(m.createdAt)}</p>
+                 )}
+                 {m.system ? (
+-                  <p className="my-2 px-6 text-center text-[12.5px] text-white/45">{m.text}</p>
++                  <p className="mx-auto my-2 w-fit rounded-2xl bg-black/40 px-4 py-1 text-center text-[12.5px] text-white/60">{m.text}</p>
+                 ) : (
+                   <Bubble
+                     m={m}
+@@ -487,7 +468,7 @@
+             );
+           })}
+           {someoneTyping && (
+-            <div className="mt-2.5 flex w-fit gap-1 rounded-[20px] rounded-bl-md bg-white/10 px-4 py-3.5" aria-hidden>
++            <div className="mt-2.5 flex w-fit gap-1 rounded-[var(--r)] rounded-bl-[var(--tail)] bg-[var(--them)] px-4 py-3.5" aria-hidden>
+               {[0, 150, 300].map((d) => (
+                 <span key={d} className="h-2 w-2 rounded-full bg-white/60 motion-safe:animate-bounce" style={{ animationDelay: `${d}ms` }} />
+               ))}
+@@ -786,8 +767,8 @@
+       <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
+         {secretTag || (showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>)}
+         <div
+-          className={`overflow-hidden whitespace-pre-wrap break-words rounded-[20px] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media ? 'w-[min(72vw,320px)] p-1' : 'px-3.5 py-2'} ${
+-            mine ? 'rounded-br-md bg-white text-black' : 'rounded-bl-md bg-white/10'
++          className={`overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r)] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media ? 'w-[min(72vw,320px)] p-1' : 'px-3.5 py-2'} ${
++            mine ? 'rounded-br-[var(--tail)] bg-[var(--me)] text-black' : 'rounded-bl-[var(--tail)] bg-[var(--them)]'
+           } ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 !text-white ring-1 ring-red-400/50' : ''}`}
+         >
+           {m.story?.kind === 'mention' && <StoryMentionCard story={m.story} mine={mine} />}
+diff -ruN a/src/lib/chatPrefs.ts b/src/lib/chatPrefs.ts
+--- a/src/lib/chatPrefs.ts	1970-01-01 00:00:00.000000000 +0000
++++ b/src/lib/chatPrefs.ts	2026-12-24 16:07:32.228945923 +0000
+@@ -0,0 +1,57 @@
++'use client';
++import { useCallback, useEffect, useState } from 'react';
++
++/** Tampilan chat per percakapan. Disimpan di perangkat ini saja, orang lain tidak melihatnya. */
++export interface ChatPrefs { nick?: string; wall?: string; color?: string; shape?: string }
++
++export const WALLS = [
++  { id: 'hitam', label: 'Hitam', css: '#000' },
++  { id: 'malam', label: 'Malam', css: 'linear-gradient(160deg,#0f172a,#1e1b4b 55%,#020617)' },
++  { id: 'hutan', label: 'Hutan', css: 'linear-gradient(160deg,#052e2b,#14532d 55%,#021a12)' },
++  { id: 'senja', label: 'Senja', css: 'linear-gradient(160deg,#4a1942,#7c2d12 60%,#1c0a14)' },
++  { id: 'laut', label: 'Laut', css: 'linear-gradient(160deg,#082f49,#155e75 55%,#031a2b)' },
++  { id: 'titik', label: 'Titik', css: 'radial-gradient(#ffffff2b 1.2px,transparent 1.3px) 0 0/18px 18px,#0a0a0a' },
++];
++export const COLORS = [
++  { id: 'putih', label: 'Putih', hex: '#ffffff' },
++  { id: 'hijau', label: 'Hijau', hex: '#bbf7d0' },
++  { id: 'biru', label: 'Biru', hex: '#bae6fd' },
++  { id: 'pink', label: 'Pink', hex: '#fbcfe8' },
++  { id: 'ungu', label: 'Ungu', hex: '#ddd6fe' },
++  { id: 'kuning', label: 'Kuning', hex: '#fde68a' },
++];
++export const SHAPES = [
++  { id: 'bulat', label: 'Bulat', r: '20px', tail: '6px' },
++  { id: 'pil', label: 'Pil', r: '24px', tail: '24px' },
++  { id: 'kotak', label: 'Kotak', r: '8px', tail: '2px' },
++];
++
++const key = (id: string) => `chatprefs:${id}`;
++export function readPrefs(id: string): ChatPrefs {
++  try { return JSON.parse(localStorage.getItem(key(id)) ?? '{}') ?? {}; } catch { return {}; }
++}
++
++export function useChatPrefs(id: string) {
++  const [prefs, setPrefs] = useState<ChatPrefs>({});
++  useEffect(() => setPrefs(readPrefs(id)), [id]);
++  /** false = gagal disimpan (penyimpanan penuh / diblokir); tampilan tetap berubah. */
++  const save = useCallback((patch: ChatPrefs) => {
++    const next = { ...readPrefs(id), ...patch };
++    setPrefs((p) => ({ ...p, ...patch }));
++    try { localStorage.setItem(key(id), JSON.stringify(next)); return true; } catch { return false; }
++  }, [id]);
++  return [prefs, save] as const;
++}
++
++/** Variabel CSS untuk gelembung dan latar. */
++export function chatStyle(p: ChatPrefs) {
++  const shape = SHAPES.find((s) => s.id === p.shape) ?? SHAPES[0];
++  return {
++    '--me': COLORS.find((c) => c.id === p.color)?.hex ?? '#ffffff',
++    '--them': '#1f1f22',
++    '--r': shape.r,
++    '--tail': shape.tail,
++  } as React.CSSProperties;
++}
++export const wallCss = (wall?: string) =>
++  wall?.startsWith('data:') ? `linear-gradient(#0006,#0006),url("${wall}") center/cover` : WALLS.find((w) => w.id === wall)?.css ?? '#000';

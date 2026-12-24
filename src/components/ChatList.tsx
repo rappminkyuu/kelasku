@@ -2,6 +2,7 @@
 import { MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { readPrefs } from '@/lib/chatPrefs';
 import { timeAgo } from '@/lib/format';
 import type { ChatSummary } from '@/lib/social';
 import { Avatar } from './Avatar';
@@ -10,6 +11,10 @@ import { UserName } from './UserName';
 
 export function ChatList({ initial }: { initial: ChatSummary[] }) {
   const [chats, setChats] = useState(initial);
+
+  // Nama chat buatanmu (tersimpan di perangkat).
+  const [nicks, setNicks] = useState<Record<string, string | undefined>>({});
+  useEffect(() => setNicks(Object.fromEntries(chats.map((c) => [c.id, readPrefs(c.id).nick]))), [chats]);
 
   // Segarkan tiap beberapa detik supaya pesan baru dan badge belum-dibaca muncul sendiri.
   useEffect(() => {
@@ -44,9 +49,9 @@ export function ChatList({ initial }: { initial: ChatSummary[] }) {
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="flex items-baseline gap-2">
-              {c.other
+              {c.other && !nicks[c.id]
                 ? <UserName user={c.other} className={`flex-1 ${c.unread ? 'font-extrabold' : 'font-bold'}`} />
-                : <span className={`min-w-0 flex-1 truncate ${c.unread ? 'font-extrabold' : 'font-bold'}`}>{c.title}</span>}
+                : <span className={`min-w-0 flex-1 truncate ${c.unread ? 'font-extrabold' : 'font-bold'}`}>{nicks[c.id] || c.title}</span>}
               <span className="shrink-0 text-[13px] text-white/45" suppressHydrationWarning>{timeAgo(c.lastAt)}</span>
             </div>
             <div className="mt-1 flex items-center gap-2">
