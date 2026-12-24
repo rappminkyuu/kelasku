@@ -7,8 +7,8 @@ import type { Media } from '@/lib/types';
 import { LiveStage } from './LiveStage';
 import { MediaView } from './MediaView';
 
-type LiveEvent = { id: string; title: string; started_at: string; ended_at: string | null };
-type Post = { id: string; user_id: string; name: string; text: string; media: Media | null; created_at: string };
+type LiveEvent = { id: string; title: string; startedAt: string; endedAt: string | null };
+type Post = { id: string; userId: string; name: string; text: string; media: Media | null; createdAt: string };
 type Data = { events: LiveEvent[]; event: LiveEvent | null; posts: Post[] };
 
 const time = (t: string) => new Date(Number(t)).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
@@ -55,7 +55,7 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
   }
 
   const event = data?.event ?? null;
-  const live = !!event && !event.ended_at;
+  const live = !!event && !event.endedAt;
 
   const send = () => run(async () => {
     setProgress(0);
@@ -80,7 +80,7 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
     <div className="pb-24">
       {data.events.length > 1 && (
         <select aria-label="Pilih acara" value={event?.id} onChange={(e) => setPicked(e.target.value === data.events[0].id ? null : e.target.value)} className="mx-4 mt-3 w-[calc(100%-2rem)] rounded-xl border border-white/10 bg-black px-3 py-2 text-sm">
-          {data.events.map((e) => <option key={e.id} value={e.id}>{e.title} ({date(e.started_at)})</option>)}
+          {data.events.map((e) => <option key={e.id} value={e.id}>{e.title} ({date(e.startedAt)})</option>)}
         </select>
       )}
 
@@ -88,7 +88,7 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
         <div className="border-b border-white/10 px-4 py-4">
           <p className={`flex items-center gap-2 text-sm font-bold ${live ? 'text-red-400' : 'text-white/50'}`}>
             {live && <span className="h-2.5 w-2.5 rounded-full bg-red-500 motion-safe:animate-pulse" />}
-            {live ? `Sedang berlangsung sejak ${time(event.started_at)}` : `Selesai, ${date(event.started_at)}`}
+            {live ? `Sedang berlangsung sejak ${time(event.startedAt)}` : `Selesai, ${date(event.startedAt)}`}
           </p>
           <div className="mt-1 flex items-start justify-between gap-3">
             <h2 className="min-w-0 break-words text-2xl font-extrabold">{event.title}</h2>
@@ -140,9 +140,9 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
             <li key={p.id} className="relative pb-6 pl-5 pr-4">
               <span className="absolute -left-[5px] top-1.5 h-[9px] w-[9px] rounded-full bg-white" />
               <div className="flex items-center gap-2 text-sm">
-                <time className="font-extrabold tabular-nums">{time(p.created_at)}</time>
+                <time className="font-extrabold tabular-nums">{time(p.createdAt)}</time>
                 <span className="min-w-0 flex-1 truncate text-white/60">{p.name}</span>
-                {(isAdmin || p.user_id === meId) && canPost && <button onClick={() => remove(p.id)} aria-label="Hapus" className="p-1 text-white/40"><Trash2 size={16} /></button>}
+                {(isAdmin || p.userId === meId) && canPost && <button onClick={() => remove(p.id)} aria-label="Hapus" className="p-1 text-white/40"><Trash2 size={16} /></button>}
               </div>
               {p.text && <p className="mt-1 whitespace-pre-wrap break-words">{p.text}</p>}
               {p.media && <MediaView media={p.media} className="mt-2 rounded-2xl" />}
