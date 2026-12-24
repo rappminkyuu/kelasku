@@ -1,7 +1,7 @@
 import { BookOpen, Camera, ChevronLeft, Ghost, Laugh } from 'lucide-react';
 import Link from 'next/link';
 import { Header } from '@/components/Header';
-import { PostCard } from '@/components/PostCard';
+import { RandomGallery } from '@/components/RandomGallery';
 import { RandomPictureComposer } from '@/components/RandomPictureComposer';
 import { RandomShuffle } from '@/components/RandomShuffle';
 import { albumKey, albumTitle } from '@/lib/albums';
@@ -41,7 +41,7 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
     const first = list.length ? Math.min(...list.map((p) => p.createdAt)) : Date.now();
     body = <>
       <Link href="/random-picture?tab=album" className="flex items-center gap-1 border-b border-white/10 px-3 py-3 text-sm font-bold text-white/70 hover:text-white"><ChevronLeft size={18} /> Semua album · {albumTitle(inAlbum, first)} ({list.length} foto)</Link>
-      {list.length ? list.map((p) => <PostCard key={p.id} post={p} />) : empty}
+      {list.length ? <RandomGallery key={inAlbum} posts={list} /> : empty}
     </>;
   } else if (tab === 'album') {
     const albums = groupAlbums(posts);
@@ -60,16 +60,16 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
     ) : empty;
   } else if (tab === 'funny') {
     const funny = posts.filter((p) => p.funny);
-    body = funny.length ? funny.map((p) => <PostCard key={p.id} post={p} />) : (
+    body = funny.length ? <RandomGallery key="funny" posts={funny} /> : (
       <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Laugh size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO FUNNY.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO FUNNY" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
     );
   } else if (tab === 'aib') {
     const aib = posts.filter((p) => p.aib);
-    body = aib.length ? aib.map((p) => <PostCard key={p.id} post={p} />) : (
+    body = aib.length ? <RandomGallery key="aib" posts={aib} /> : (
       <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Ghost size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO AIB.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO AIB" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
     );
   } else {
-    body = posts.length ? posts.map((p) => <PostCard key={p.id} post={p} />) : empty;
+    body = posts.length ? <RandomGallery key="semua" posts={posts} /> : empty;
   }
 
   return <><Header title="RANDOM PICTURE" back />
