@@ -3,6 +3,7 @@ import { bad, getMeOrNull, needAdmin, needUser, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
 import { checkMedia } from '@/lib/files';
 import { ensureLive } from '@/lib/live';
+import { closeRoom } from '@/lib/livekit';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,8 @@ export async function PUT(req: Request) {
   const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 80) : '';
   if (!body?.end && !title) return bad('Isi nama acara');
   await ensureLive();
-  await sql`update live_events set ended_at = ${Date.now()} where ended_at is null`;
+  const ended = await sql`update live_events set ended_at = ${Date.now()} where ended_at is null returning id`;
+  await Promise.all(ended.map((e) => closeRoom(e.id)));
   if (!body.end) await sql`insert into live_events (id, title, started_at) values (${randomUUID()}, ${title}, ${Date.now()})`;
   return ok();
 }

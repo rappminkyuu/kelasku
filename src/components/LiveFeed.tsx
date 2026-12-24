@@ -1,9 +1,10 @@
 'use client';
-import { ImagePlus, SendHorizonal, Trash2, X } from 'lucide-react';
+import { ImagePlus, Radio, SendHorizonal, Trash2, Video, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmBox } from '@/lib/dialog';
 import { uploadMedia } from '@/lib/media';
 import type { Media } from '@/lib/types';
+import { LiveStage } from './LiveStage';
 import { MediaView } from './MediaView';
 
 type LiveEvent = { id: string; title: string; started_at: string; ended_at: string | null };
@@ -23,6 +24,7 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const [stage, setStage] = useState<{ id: string; title: string; host: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const latest = useRef(0);
 
@@ -94,6 +96,14 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
           </div>
         </div>
       )}
+
+      {event && live && (
+        <div className="flex gap-2 border-b border-white/10 p-4">
+          <button onClick={() => setStage({ id: event.id, title: event.title, host: false })} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/20 py-3 text-sm font-extrabold"><Radio size={18} /> Tonton live</button>
+          {canPost && <button onClick={() => setStage({ id: event.id, title: event.title, host: true })} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 py-3 text-sm font-extrabold"><Video size={18} /> Mulai live kamera</button>}
+        </div>
+      )}
+      {stage && <LiveStage eventId={stage.id} title={stage.title} host={stage.host} onClose={() => setStage(null)} />}
 
       {isAdmin && !live && (
         <div className="flex gap-2 border-b border-white/10 p-4">

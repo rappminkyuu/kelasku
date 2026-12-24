@@ -28,6 +28,8 @@ jobs:
           # Pesan suara: izin mikrofon untuk WebView (getUserMedia)
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
           grep -q RECORD_AUDIO android/app/src/main/AndroidManifest.xml
+          # Live kamera: izin kamera
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/drawable
           cp res/ic_stat_kelasku.xml android/app/src/main/res/drawable/
       - name: Build APK
