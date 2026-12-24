@@ -1,0 +1,328 @@
+From 7e513e56640a9a3c6ee7de918d9f2f5b929e3b59 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 17:10:29 +0000
+Subject: [PATCH] feat: Live Canvas
+
+---
+ src/app/api/canvas/route.ts   |  56 +++++++++++
+ src/app/canvas/page.tsx       |  15 +++
+ src/app/page.tsx              |   3 +-
+ src/components/LiveCanvas.tsx | 181 ++++++++++++++++++++++++++++++++++
+ src/lib/canvas.ts             |  14 +++
+ 5 files changed, 268 insertions(+), 1 deletion(-)
+ create mode 100644 src/app/api/canvas/route.ts
+ create mode 100644 src/app/canvas/page.tsx
+ create mode 100644 src/components/LiveCanvas.tsx
+ create mode 100644 src/lib/canvas.ts
+
+diff --git a/src/app/api/canvas/route.ts b/src/app/api/canvas/route.ts
+new file mode 100644
+index 0000000..8e90755
+--- /dev/null
++++ b/src/app/api/canvas/route.ts
+@@ -0,0 +1,56 @@
++import { randomUUID } from 'crypto';
++import { bad, needUser, ok, getMeOrNull } from '@/lib/api';
++import { ensureCanvas } from '@/lib/canvas';
++import { sql } from '@/lib/db';
++
++export const dynamic = 'force-dynamic';
++
++const color = (c: unknown) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : '#000000');
++const num = (n: unknown, max = 2000) => Math.max(-200, Math.min(max, Math.round(Number(n)) || 0));
++
++/** Hanya bentuk yang dikenal yang disimpan. */
++function clean(d: any) {
++  if (d?.t === 'line' && Array.isArray(d.p) && d.p.length >= 2 && d.p.length <= 2000)
++    return { t: 'line', c: color(d.c), w: num(d.w, 100), p: d.p.map((n: unknown) => num(n)) };
++  if (d?.t === 'text' && typeof d.s === 'string' && d.s.trim())
++    return { t: 'text', c: color(d.c), w: num(d.w, 200), x: num(d.x), y: num(d.y), s: d.s.trim().slice(0, 120) };
++  if (d?.t === 'img' && /^[\w-]+\.(jpe?g|png|webp|gif|avif)$/i.test(d.f))
++    return { t: 'img', f: d.f, x: num(d.x), y: num(d.y), w: num(d.w), h: num(d.h) };
++  return null;
++}
++
++export async function GET(req: Request) {
++  if (!(await getMeOrNull())) return bad('Login dulu', 401);
++  await ensureCanvas();
++  const after = Number(new URL(req.url).searchParams.get('after')) || 0;
++  // data null = sudah dihapus
++  const items = await sql`select id, user_id, data, rev, created_at from canvas_items
++    where rev > ${after} order by rev limit 500`;
++  return ok({ items });
++}
++
++export async function POST(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu hanya bisa melihat', 403);
++  const data = clean((await req.json().catch(() => null))?.data);
++  if (!data) return bad('Data tidak valid');
++  await ensureCanvas();
++  await sql`insert into canvas_items (id, user_id, data, created_at)
++    values (${randomUUID()}, ${me.id}, ${sql.json(data)}, ${Date.now()})`;
++  return ok();
++}
++
++/** ?all=1 (admin) membersihkan kanvas; tanpa itu membatalkan coretan terakhir milik sendiri. */
++export async function DELETE(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu hanya bisa melihat', 403);
++  await ensureCanvas();
++  if (new URL(req.url).searchParams.get('all')) {
++    if (me.role !== 'admin') return bad('Khusus admin', 403);
++    await sql`update canvas_items set data = null, rev = nextval('canvas_rev') where data is not null`;
++  } else {
++    await sql`update canvas_items set data = null, rev = nextval('canvas_rev') where id =
++      (select id from canvas_items where user_id = ${me.id} and data is not null order by created_at desc limit 1)`;
++  }
++  return ok();
++}
+diff --git a/src/app/canvas/page.tsx b/src/app/canvas/page.tsx
+new file mode 100644
+index 0000000..c28aae7
+--- /dev/null
++++ b/src/app/canvas/page.tsx
+@@ -0,0 +1,15 @@
++import { Header } from '@/components/Header';
++import { LiveCanvas } from '@/components/LiveCanvas';
++import { requireMe } from '@/lib/auth';
++
++export const dynamic = 'force-dynamic';
++
++export default async function CanvasPage() {
++  const me = await requireMe('/canvas');
++  return (
++    <main>
++      <Header title="Live Canvas" back />
++      <LiveCanvas canDraw={me.role !== 'guest'} isAdmin={me.role === 'admin'} />
++    </main>
++  );
++}
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index b62c20f..b3e6d1a 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -1,4 +1,4 @@
+-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles } from 'lucide-react';
++import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette } from 'lucide-react';
+ import Link from 'next/link';
+ import { Feed } from '@/components/Feed';
+ import { StoryBar } from '@/components/StoryBar';
+@@ -20,6 +20,7 @@ export default async function Home() {
+     { href: '/galeri', label: 'Galeri', Icon: Images, badge: 0 },
+     { href: '/random-picture', label: 'Random', Icon: Camera, badge: 0 },
+     { href: '/film', label: 'Film', Icon: Clapperboard, badge: 0 },
++    { href: '/canvas', label: 'Canvas', Icon: Palette, badge: 0 },
+     ...(me.role !== 'guest'
+       ? [
+           { href: '/saran', label: 'Saran', Icon: Inbox, badge: 0 },
+diff --git a/src/components/LiveCanvas.tsx b/src/components/LiveCanvas.tsx
+new file mode 100644
+index 0000000..55d93e9
+--- /dev/null
++++ b/src/components/LiveCanvas.tsx
+@@ -0,0 +1,181 @@
++'use client';
++import { Download, Eraser, ImagePlus, Pencil, Trash2, Type, Undo2 } from 'lucide-react';
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { confirmBox } from '@/lib/dialog';
++import { mediaUrl, uploadMedia } from '@/lib/media';
++
++const W = 1080, H = 1440;
++const COLORS = ['#000000', '#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7', '#ec4899'];
++type Data = { t: 'line' | 'text' | 'img'; c?: string; w: number; h?: number; p?: number[]; x?: number; y?: number; s?: string; f?: string };
++type Item = { id: string; data: Data | null; rev: number; createdAt: number };
++type Tool = 'pen' | 'eraser' | 'text' | 'img';
++
++export function LiveCanvas({ canDraw, isAdmin }: { canDraw: boolean; isAdmin: boolean }) {
++  const ref = useRef<HTMLCanvasElement>(null);
++  const items = useRef(new Map<string, Item>());
++  const images = useRef(new Map<string, HTMLImageElement>());
++  const line = useRef<Data | null>(null);
++  const pending = useRef<Data[]>([]); // sudah digambar, belum balik dari server
++  const cursor = useRef(0);
++  const [tool, setTool] = useState<Tool>('pen');
++  const [color, setColor] = useState(COLORS[0]);
++  const [size, setSize] = useState(8);
++  const [text, setText] = useState('');
++  const [photo, setPhoto] = useState<{ f: string; w: number; h: number } | null>(null);
++  const [note, setNote] = useState('');
++
++  const draw = useCallback(() => {
++    const g = ref.current?.getContext('2d');
++    if (!g) return;
++    g.fillStyle = '#ffffff';
++    g.fillRect(0, 0, W, H);
++    const saved = [...items.current.values()].sort((a, b) => a.createdAt - b.createdAt).map((i) => i.data);
++    for (const d of [...saved, ...pending.current, line.current]) {
++      if (!d) continue;
++      if (d.t === 'line') {
++        const p = d.p!;
++        g.strokeStyle = d.c!; g.lineWidth = d.w; g.lineCap = g.lineJoin = 'round';
++        g.beginPath(); g.moveTo(p[0], p[1]);
++        for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
++        g.stroke();
++      } else if (d.t === 'text') {
++        g.fillStyle = d.c!; g.font = `700 ${d.w}px sans-serif`; g.textBaseline = 'middle';
++        g.fillText(d.s!, d.x!, d.y!);
++      } else {
++        let img = images.current.get(d.f!);
++        if (!img) { img = new Image(); img.onload = draw; img.src = mediaUrl(d.f!); images.current.set(d.f!, img); }
++        if (img.complete && img.naturalWidth) g.drawImage(img, d.x!, d.y!, d.w, d.h!);
++      }
++    }
++  }, []);
++
++  const busy = useRef(false);
++  const sync = useCallback(async () => {
++    if (busy.current) return;
++    busy.current = true;
++    try {
++      // mundur sedikit: simpanan yang bersamaan bisa selesai tidak berurutan
++      const res = await fetch(`/api/canvas?after=${Math.max(0, cursor.current - 30)}`, { cache: 'no-store' });
++      if (!res.ok) return;
++      const list: Item[] = (await res.json()).items;
++      let changed = false;
++      for (const i of list) {
++        if (items.current.get(i.id)?.rev === i.rev) continue;
++        items.current.set(i.id, i);
++        cursor.current = Math.max(cursor.current, i.rev);
++        changed = true;
++      }
++      if (changed) draw();
++    } catch { /* offline: coba lagi */ } finally { busy.current = false; }
++  }, [draw]);
++
++  useEffect(() => {
++    draw(); sync();
++    const t = setInterval(() => { if (!document.hidden) sync(); }, 1500);
++    return () => clearInterval(t);
++  }, [draw, sync]);
++
++  async function send(data: Data) {
++    pending.current.push(data); draw();
++    const res = await fetch('/api/canvas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data }) }).catch(() => null);
++    if (!res?.ok) setNote('Gagal terkirim, cek koneksi');
++    while (busy.current) await new Promise((r) => setTimeout(r, 100));
++    await sync();
++    pending.current = pending.current.filter((d) => d !== data); draw();
++  }
++
++  const point = (e: React.PointerEvent) => {
++    const r = ref.current!.getBoundingClientRect();
++    return [Math.round(((e.clientX - r.left) / r.width) * W), Math.round(((e.clientY - r.top) / r.height) * H)];
++  };
++
++  function down(e: React.PointerEvent) {
++    if (!canDraw || !e.isPrimary) return;
++    setNote('');
++    const [x, y] = point(e);
++    if (tool === 'text') {
++      if (!text.trim()) return setNote('Isi tulisannya dulu');
++      send({ t: 'text', s: text, x, y, c: color, w: 24 + size * 3 });
++    } else if (tool === 'img') {
++      if (!photo) return;
++      send({ t: 'img', ...photo, x: x - Math.round(photo.w / 2), y: y - Math.round(photo.h / 2) });
++      setPhoto(null); setTool('pen');
++    } else {
++      e.currentTarget.setPointerCapture(e.pointerId);
++      line.current = { t: 'line', c: tool === 'eraser' ? '#ffffff' : color, w: tool === 'eraser' ? size * 4 : size, p: [x, y] };
++      draw();
++    }
++  }
++  function move(e: React.PointerEvent) {
++    if (!line.current || !e.isPrimary) return;
++    line.current.p!.push(...point(e)); draw();
++    if (line.current.p!.length >= 1000) { const l = line.current; line.current = { ...l, p: l.p!.slice(-2) }; send(l); }
++  }
++  function up() {
++    const l = line.current;
++    if (!l) return;
++    line.current = null;
++    if (l.p!.length === 2) l.p!.push(...l.p!); // ketukan = titik
++    send(l);
++  }
++
++  async function pick(file?: File) {
++    if (!file) return;
++    setNote('Mengunggah foto…');
++    try {
++      const up = await uploadMedia(file);
++      if (!up.w || !up.h) throw new Error('Foto tidak bisa dibaca');
++      const k = Math.min(1, 500 / Math.max(up.w, up.h));
++      setPhoto({ f: up.file, w: Math.round(up.w * k), h: Math.round(up.h * k) });
++      setTool('img'); setNote('Ketuk kanvas untuk menempel');
++    } catch (e) { setNote((e as Error).message); }
++  }
++
++  async function remove(all: boolean) {
++    if (all && !(await confirmBox('Bersihkan seluruh kanvas untuk semua orang?'))) return;
++    await fetch(`/api/canvas${all ? '?all=1' : ''}`, { method: 'DELETE' }).catch(() => null);
++    sync();
++  }
++
++  function save() {
++    ref.current!.toBlob(async (blob) => {
++      if (!blob) return setNote('Gagal menyimpan');
++      const file = new File([blob], `canvas-kelas-${Date.now()}.png`, { type: 'image/png' });
++      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }).catch(() => {}); return; }
++      const a = document.createElement('a');
++      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
++      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
++    }, 'image/png');
++  }
++
++  const btn = (on = false) => `grid h-11 flex-1 place-items-center rounded-xl border border-white/10 ${on ? 'bg-white text-black' : 'bg-white/[0.06]'}`;
++
++  return (
++    <div className="space-y-2 p-2">
++      <canvas ref={ref} width={W} height={H} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
++        className={`w-full rounded-xl bg-white ${canDraw ? 'touch-none' : ''}`} />
++      {note && <p className="text-center text-sm text-white/60">{note}</p>}
++      {canDraw && (
++        <>
++          <div className="flex gap-1.5">
++            <button aria-label="Kuas" className={btn(tool === 'pen')} onClick={() => setTool('pen')}><Pencil size={20} /></button>
++            <button aria-label="Penghapus" className={btn(tool === 'eraser')} onClick={() => setTool('eraser')}><Eraser size={20} /></button>
++            <button aria-label="Tulisan" className={btn(tool === 'text')} onClick={() => setTool('text')}><Type size={20} /></button>
++            <label aria-label="Tempel foto" className={btn(tool === 'img')}><ImagePlus size={20} />
++              <input type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
++            </label>
++            <button aria-label="Batalkan" className={btn()} onClick={() => remove(false)}><Undo2 size={20} /></button>
++            <button aria-label="Simpan" className={btn()} onClick={save}><Download size={20} /></button>
++            {isAdmin && <button aria-label="Bersihkan kanvas" className={btn()} onClick={() => remove(true)}><Trash2 size={20} /></button>}
++          </div>
++          {tool === 'text' && <input value={text} onChange={(e) => setText(e.target.value)} maxLength={120} placeholder="Tulis, lalu ketuk kanvas" className="w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2" />}
++          <div className="flex items-center justify-between">
++            {COLORS.map((c) => <button key={c} aria-label={`Warna ${c}`} onClick={() => setColor(c)} style={{ background: c }} className={`h-8 w-8 rounded-full border-2 ${color === c ? 'border-white scale-110' : 'border-white/20'}`} />)}
++          </div>
++          <input aria-label="Ukuran" type="range" min={3} max={40} value={size} onChange={(e) => setSize(+e.target.value)} className="w-full" />
++        </>
++      )}
++      {!canDraw && <button className="w-full rounded-xl bg-white py-2 font-bold text-black" onClick={save}>Simpan gambar</button>}
++    </div>
++  );
++}
+diff --git a/src/lib/canvas.ts b/src/lib/canvas.ts
+new file mode 100644
+index 0000000..4b56d5f
+--- /dev/null
++++ b/src/lib/canvas.ts
+@@ -0,0 +1,14 @@
++import { sql } from './db';
++import { once } from './once';
++
++let ready: Promise<void> | null = null;
++export function ensureCanvas(): Promise<void> {
++  return (ready ??= once('canvas-1', async () => {
++    await sql`create sequence if not exists canvas_rev`;
++    await sql`create table if not exists canvas_items (
++      id uuid primary key, user_id text not null, data jsonb,
++      rev bigint not null default nextval('canvas_rev'), created_at bigint not null)`;
++    await sql`create index if not exists canvas_items_rev on canvas_items (rev)`;
++    await sql`alter table canvas_items enable row level security`;
++  }).catch((e) => { ready = null; throw e; }));
++}
+-- 
+2.43.0
+

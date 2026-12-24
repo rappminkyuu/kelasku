@@ -1,0 +1,11 @@
+diff --git a/src/components/ChatRoom.tsx b/src/components/ChatRoom.tsx
+--- a/src/components/ChatRoom.tsx
++++ b/src/components/ChatRoom.tsx
+@@ -432,6 +432,6 @@
+           {msgs.length === 0 && (
+             <p className="px-6 py-16 text-center text-sm text-white/45">
+-              Belum ada pesan. Sapa {isGroup ? 'grupmu' : prefs.nick || chat.other?.name.split(' ')[0] ?? 'temanmu'} duluan 👋
++              Belum ada pesan. Sapa {isGroup ? 'grupmu' : prefs.nick || (chat.other?.name.split(' ')[0] ?? 'temanmu')} duluan 👋
+             </p>
+           )}
+           {msgs.map((m, i) => {

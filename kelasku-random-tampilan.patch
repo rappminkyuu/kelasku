@@ -1,0 +1,156 @@
+diff --git a/src/app/random-picture/page.tsx b/src/app/random-picture/page.tsx
+index a3d9ddc..b7de75e 100644
+--- a/src/app/random-picture/page.tsx
++++ b/src/app/random-picture/page.tsx
+@@ -1,7 +1,7 @@
+ import { BookOpen, Camera, ChevronLeft, Ghost, Laugh } from 'lucide-react';
+ import Link from 'next/link';
+ import { Header } from '@/components/Header';
+-import { PostCard } from '@/components/PostCard';
++import { RandomGallery } from '@/components/RandomGallery';
+ import { RandomPictureComposer } from '@/components/RandomPictureComposer';
+ import { RandomShuffle } from '@/components/RandomShuffle';
+ import { albumKey, albumTitle } from '@/lib/albums';
+@@ -41,7 +41,7 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
+     const first = list.length ? Math.min(...list.map((p) => p.createdAt)) : Date.now();
+     body = <>
+       <Link href="/random-picture?tab=album" className="flex items-center gap-1 border-b border-white/10 px-3 py-3 text-sm font-bold text-white/70 hover:text-white"><ChevronLeft size={18} /> Semua album · {albumTitle(inAlbum, first)} ({list.length} foto)</Link>
+-      {list.length ? list.map((p) => <PostCard key={p.id} post={p} />) : empty}
++      {list.length ? <RandomGallery key={inAlbum} posts={list} /> : empty}
+     </>;
+   } else if (tab === 'album') {
+     const albums = groupAlbums(posts);
+@@ -60,16 +60,16 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
+     ) : empty;
+   } else if (tab === 'funny') {
+     const funny = posts.filter((p) => p.funny);
+-    body = funny.length ? funny.map((p) => <PostCard key={p.id} post={p} />) : (
++    body = funny.length ? <RandomGallery key="funny" posts={funny} /> : (
+       <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Laugh size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO FUNNY.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO FUNNY" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
+     );
+   } else if (tab === 'aib') {
+     const aib = posts.filter((p) => p.aib);
+-    body = aib.length ? aib.map((p) => <PostCard key={p.id} post={p} />) : (
++    body = aib.length ? <RandomGallery key="aib" posts={aib} /> : (
+       <div className="flex flex-col items-center px-8 py-20 text-center text-white/45"><Ghost size={34} className="mb-3" /><p className="font-semibold text-white/70">Belum ada POTO AIB.</p><p className="mt-1 text-sm">Centang "Tandai sebagai POTO AIB" saat membagikan foto, atau tandai foto lama lewat menu ⋯.</p></div>
+     );
+   } else {
+-    body = posts.length ? posts.map((p) => <PostCard key={p.id} post={p} />) : empty;
++    body = posts.length ? <RandomGallery key="semua" posts={posts} /> : empty;
+   }
+ 
+   return <><Header title="RANDOM PICTURE" back />
+diff --git a/src/components/RandomGallery.tsx b/src/components/RandomGallery.tsx
+new file mode 100644
+index 0000000..16e3a89
+--- /dev/null
++++ b/src/components/RandomGallery.tsx
+@@ -0,0 +1,108 @@
++'use client';
++import { ChevronLeft, ChevronRight, GalleryHorizontal, Ghost, LayoutGrid, Laugh, Rows3 } from 'lucide-react';
++import { useEffect, useLayoutEffect, useRef, useState } from 'react';
++import { mediaUrl } from '@/lib/media';
++import type { PostView } from '@/lib/queries';
++import { PostCard } from './PostCard';
++
++type Mode = 'daftar' | 'geser' | 'grid';
++const MODES = [
++  { id: 'daftar', label: 'Daftar', Icon: Rows3 },
++  { id: 'geser', label: 'Geser', Icon: GalleryHorizontal },
++  { id: 'grid', label: 'Grid', Icon: LayoutGrid },
++] as const;
++const KEY = 'randompicture:tampilan';
++
++/** Foto RANDOM PICTURE dengan tiga tampilan: daftar ke bawah, geser kanan-kiri, atau grid. */
++export function RandomGallery({ posts }: { posts: PostView[] }) {
++  const [mode, setMode] = useState<Mode>('daftar');
++  const [index, setIndex] = useState(0);
++  const track = useRef<HTMLDivElement>(null);
++  /** Foto yang harus langsung tampil begitu mode geser terpasang. */
++  const target = useRef<number | null>(null);
++
++  useEffect(() => {
++    try {
++      const saved = localStorage.getItem(KEY);
++      if (saved === 'geser' || saved === 'grid') setMode(saved);
++    } catch { /* penyimpanan diblokir */ }
++  }, []);
++
++  useLayoutEffect(() => {
++    const el = track.current;
++    if (mode !== 'geser' || !el) return;
++    el.scrollLeft = (target.current ?? index) * el.clientWidth;
++    target.current = null;
++    // Hanya saat mode berganti; index berubah karena digeser tidak perlu menggulung ulang.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [mode]);
++
++  function choose(next: Mode) {
++    setMode(next);
++    try { localStorage.setItem(KEY, next); } catch { /* penyimpanan diblokir */ }
++  }
++
++  function openAt(i: number) {
++    target.current = i;
++    setIndex(i);
++    choose('geser');
++  }
++
++  function go(i: number) {
++    const el = track.current;
++    el?.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
++  }
++
++  const current = Math.min(index, posts.length - 1);
++  const arrow = 'grid h-10 w-10 place-items-center rounded-full border border-white/10 hover:bg-white/10 disabled:opacity-30';
++
++  return (
++    <>
++      <div className="flex gap-2 border-b border-white/10 px-4 py-2" role="group" aria-label="Pilih tampilan">
++        {MODES.map(({ id, label, Icon }) => (
++          <button key={id} type="button" onClick={() => choose(id)} aria-pressed={mode === id} className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 text-[13px] font-bold ${mode === id ? 'bg-white text-black' : 'bg-white/[0.06] text-white/60 hover:text-white'}`}>
++            <Icon size={15} /> {label}
++          </button>
++        ))}
++      </div>
++
++      {mode === 'grid' && (
++        <div className="grid grid-cols-3 gap-0.5 p-0.5">
++          {posts.map((p, i) => p.media && (
++            <button key={p.id} type="button" onClick={() => openAt(i)} aria-label={`Buka foto ${i + 1}`} className="relative aspect-square overflow-hidden bg-white/5 active:opacity-70">
++              {/* eslint-disable-next-line @next/next/no-img-element */}
++              <img src={mediaUrl(p.media.file)} alt="" loading="lazy" className="h-full w-full object-cover" />
++              {(p.funny || p.aib) && (
++                <span className="absolute bottom-1 left-1 flex gap-1 rounded-full bg-black/60 px-1.5 py-1">
++                  {p.funny && <Laugh size={13} className="text-amber-300" aria-label="POTO FUNNY" />}
++                  {p.aib && <Ghost size={13} className="text-fuchsia-300" aria-label="POTO AIB" />}
++                </span>
++              )}
++            </button>
++          ))}
++        </div>
++      )}
++
++      {mode === 'geser' && (
++        <div className="flex items-center justify-between px-4 py-2">
++          <button type="button" onClick={() => go(current - 1)} disabled={current <= 0} aria-label="Foto sebelumnya" className={arrow}><ChevronLeft size={20} /></button>
++          <span className="text-sm font-bold text-white/60" aria-live="polite">{current + 1} / {posts.length}</span>
++          <button type="button" onClick={() => go(current + 1)} disabled={current >= posts.length - 1} aria-label="Foto berikutnya" className={arrow}><ChevronRight size={20} /></button>
++        </div>
++      )}
++
++      {/* Daftar dan geser memakai kartu yang sama, jadi suka dan reaksi tidak hilang saat tampilan diganti. */}
++      <div
++        ref={track}
++        onScroll={mode === 'geser' ? (e) => { const el = e.currentTarget; if (el.clientWidth) setIndex(Math.round(el.scrollLeft / el.clientWidth)); } : undefined}
++        className={mode === 'geser' ? 'flex snap-x snap-mandatory items-start overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : mode === 'grid' ? 'hidden' : ''}
++      >
++        {posts.map((p) => (
++          <div key={p.id} className={mode === 'geser' ? 'w-full min-w-0 shrink-0 snap-center snap-always' : ''}>
++            <PostCard post={p} />
++          </div>
++        ))}
++      </div>
++    </>
++  );
++}

@@ -1,0 +1,372 @@
+From 1f6f5c344bf74faae2b73f4b781c4881e7316aab Mon Sep 17 00:00:00 2001
+From: rappminkyuu <rappminkyuu@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:50:55 +0000
+Subject: [PATCH] feat: Message Recall+ (tarik pesan dan ganti versi baru)
+
+---
+ .../api/chats/[id]/messages/[mid]/route.ts    | 11 ++-
+ src/components/ChatRoom.tsx                   | 91 +++++++++++++++++--
+ src/components/MessageMenu.tsx                |  9 +-
+ src/lib/chatExtras.ts                         |  5 +-
+ src/lib/social.ts                             | 25 ++++-
+ supabase/message-recall.sql                   |  2 +
+ 6 files changed, 129 insertions(+), 14 deletions(-)
+ create mode 100644 supabase/message-recall.sql
+
+diff --git a/src/app/api/chats/[id]/messages/[mid]/route.ts b/src/app/api/chats/[id]/messages/[mid]/route.ts
+index ab2bc78..e52550b 100644
+--- a/src/app/api/chats/[id]/messages/[mid]/route.ts
++++ b/src/app/api/chats/[id]/messages/[mid]/route.ts
+@@ -1,5 +1,5 @@
+ import { bad, needUser, ok } from '@/lib/api';
+-import { deleteMessage } from '@/lib/social';
++import { deleteMessage, replaceMessage } from '@/lib/social';
+ 
+ export const dynamic = 'force-dynamic';
+ 
+@@ -13,3 +13,12 @@ export async function DELETE(req: Request, { params }: { params: { id: string; m
+   const r = await deleteMessage(me.id, params.id, params.mid, scope);
+   return r.error ? bad(r.error, r.status) : ok();
+ }
++
++// Ganti isi pesan dengan versi baru { text }. Hanya untuk pengirim.
++export async function PATCH(req: Request, { params }: { params: { id: string; mid: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  const body = await req.json().catch(() => null);
++  const r = await replaceMessage(me.id, params.id, params.mid, body?.text);
++  return r.error ? bad(r.error, r.status) : ok();
++}
+diff --git a/src/components/ChatRoom.tsx b/src/components/ChatRoom.tsx
+index cc2fcb6..6365d4d 100644
+--- a/src/components/ChatRoom.tsx
++++ b/src/components/ChatRoom.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { AppleEmoji } from './AppleEmoji';
+-import { Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
++import { Ban, BookmarkPlus, Check, ImagePlus, Mic, PencilLine, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
+ import { useRouter } from 'next/navigation';
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+ import { clock, dayLabel, handleOf, lastSeenLabel, sameDay } from '@/lib/format';
+@@ -31,6 +31,21 @@ const order = (list: Msg[]) => [
+   ...list.filter(isTemp),
+ ];
+ 
++/** Terapkan versi baru ke pesan dan ke kutipan yang menunjuk pesan itu. */
++function applyEdits(list: Msg[], next: Map<string, string>): Msg[] {
++  let dirty = false;
++  const out = list.map((m) => {
++    const text = m.deleted ? undefined : next.get(m.id);
++    const quote = m.replyTo && !m.replyTo.deleted ? next.get(m.replyTo.id) : undefined;
++    const own = text !== undefined && (text !== m.text || !m.edited);
++    const quoted = quote !== undefined && quote !== m.replyTo!.text;
++    if (!own && !quoted) return m;
++    dirty = true;
++    return { ...m, ...(own ? { text, edited: true } : {}), ...(quoted ? { replyTo: { ...m.replyTo!, text: quote! } } : {}) };
++  });
++  return dirty ? out : list;
++}
++
+ type Reactions = Record<string, ReactionView[]>;
+ 
+ const labelOf = (m: { text: string; sticker: string | boolean | null; media: { type: string } | string | null; deleted?: boolean }) => {
+@@ -75,6 +90,8 @@ export function ChatRoom({
+   const [recording, setRecording] = useState(false);
+   const [reactions, setReactions] = useState<Reactions>(initialReactions);
+   const [replyTo, setReplyTo] = useState<Msg | null>(null);
++  const [editing, setEditing] = useState<Msg | null>(null);
++  const saving = useRef(false);
+   const [menuFor, setMenuFor] = useState<Msg | null>(null);
+   const [flash, setFlash] = useState<string | null>(null);
+   const [identityOpen, setIdentityOpen] = useState(false);
+@@ -144,7 +161,7 @@ export function ChatRoom({
+             return;
+           }
+           if (res.ok && !stopped) {
+-            const data = (await res.json()) as { chat: ChatInfo; messages: MessageView[]; reactions?: Reactions; presence: Presence; deleted?: string[]; hidden?: string[] };
++            const data = (await res.json()) as { chat: ChatInfo; messages: MessageView[]; reactions?: Reactions; presence: Presence; deleted?: string[]; hidden?: string[]; edited?: { id: string; text: string }[] };
+             setChat(data.chat);
+             setPresence(data.presence);
+             if (data.reactions) setReactions(data.reactions);
+@@ -157,6 +174,10 @@ export function ChatRoom({
+                 return prev.filter((m) => !hid.has(m.id)).map((m) => (gone.has(m.id) && !m.deleted ? blank(m) : m));
+               });
+             }
++            if (data.edited?.length) {
++              const next = new Map(data.edited.map((e) => [e.id, e.text]));
++              setMsgs((prev) => applyEdits(prev, next));
++            }
+             if (data.messages.length) {
+               lastTs.current = Math.max(lastTs.current, ...data.messages.map((m) => m.createdAt));
+               setMsgs((prev) => {
+@@ -260,7 +281,45 @@ export function ChatRoom({
+     return chat.members.find((m) => m.id === meId) ?? { id: meId, role: 'student', name: 'Kamu', bio: '', avatar: null, cover: null };
+   };
+ 
++  const canReplace = (m: Msg) => m.mine && !isTemp(m) && !m.deleted && !m.sticker && m.media?.type !== 'audio' && m.story?.kind !== 'mention';
++
++  function setDraft(value: string) {
++    setText(value);
++    requestAnimationFrame(() => { if (input.current) grow(input.current); });
++  }
++
++  function startReplace(m: Msg) {
++    setMenuFor(null);
++    stopTyping();
++    setReplyTo(null);
++    setAttach(null);
++    setStickers(false);
++    setEditing(m);
++    setDraft(m.text);
++    input.current?.focus();
++  }
++
++  function cancelReplace() {
++    setEditing(null);
++    setDraft('');
++  }
++
++  async function replace(m: Msg) {
++    const body = text.trim();
++    if (!body || saving.current) return;
++    if (body === m.text) return cancelReplace();
++    saving.current = true;
++    const res = await fetch(`/api/chats/${chatId}/messages/${m.id}`, {
++      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: body }),
++    }).catch(() => null);
++    saving.current = false;
++    if (!res?.ok) return setNote('Pesan gagal diganti, coba lagi');
++    setMsgs((prev) => applyEdits(prev, new Map([[m.id, body]])));
++    cancelReplace();
++  }
++
+   function send() {
++    if (editing) return void replace(editing);
+     const body = text.trim();
+     const file = attach;
+     if (!body && !file) return;
+@@ -333,6 +392,7 @@ export function ChatRoom({
+     setMenuFor(null);
+     if (isTemp(m)) return discard(m);
+     if (replyTo?.id === m.id) setReplyTo(null);
++    if (editing?.id === m.id) cancelReplace();
+     setMsgs((prev) => (scope === 'me' ? prev.filter((x) => x.id !== m.id) : prev.map((x) => (x.id === m.id ? blank(x) : x))));
+     if (scope === 'all') setReactions((prev) => ({ ...prev, [m.id]: [] }));
+     const res = await fetch(`/api/chats/${chatId}/messages/${m.id}`, {
+@@ -347,6 +407,7 @@ export function ChatRoom({
+   function startReply(m: Msg) {
+     if (isTemp(m) || m.system || m.deleted) return;
+     setMenuFor(null);
++    if (editing) cancelReplace();
+     setReplyTo(m);
+     input.current?.focus();
+   }
+@@ -476,6 +537,18 @@ export function ChatRoom({
+           )}
+         </div>
+ 
++        {editing && (
++          <div className="flex shrink-0 items-center gap-3 border-t border-white/10 bg-black/80 px-4 py-2 backdrop-blur-xl">
++            <PencilLine size={18} className="shrink-0 text-white/50" />
++            <div className="min-w-0 flex-1 border-l-4 border-white/60 pl-2.5 text-[13px] leading-tight">
++              <p className="truncate font-bold">Ganti pesan</p>
++              <p className="truncate text-white/60">{labelOf(editing)}</p>
++            </div>
++            <button type="button" onClick={cancelReplace} aria-label="Batal mengganti" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-white/10">
++              <X size={16} />
++            </button>
++          </div>
++        )}
+         {replyTo && (
+           <div className="flex shrink-0 items-center gap-3 border-t border-white/10 bg-black/80 px-4 py-2 backdrop-blur-xl">
+             <Reply size={18} className="shrink-0 text-white/50" />
+@@ -539,10 +612,10 @@ export function ChatRoom({
+             hidden
+             onChange={(e) => setAttach(e.target.files?.[0] ?? null)}
+           />
+-          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Kirim foto atau video" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10">
++          <button type="button" hidden={!!editing} onClick={() => fileInput.current?.click()} aria-label="Kirim foto atau video" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10">
+             <ImagePlus size={21} />
+           </button>
+-          <button type="button" onClick={() => setStickers((o) => !o)} aria-pressed={stickers} aria-label="Stiker" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10 ${stickers ? 'bg-white/10' : ''}`}>
++          <button type="button" hidden={!!editing} onClick={() => setStickers((o) => !o)} aria-pressed={stickers} aria-label="Stiker" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10 ${stickers ? 'bg-white/10' : ''}`}>
+             <Sticker size={21} />
+           </button>
+           <textarea
+@@ -552,15 +625,16 @@ export function ChatRoom({
+             maxLength={2000}
+             placeholder="Tulis pesan…"
+             aria-label="Tulis pesan"
+-            onChange={(e) => { setText(e.target.value); grow(e.target); noteTyping(e.target.value); }}
++            onChange={(e) => { setText(e.target.value); grow(e.target); if (!editing) noteTyping(e.target.value); }}
+             onBlur={stopTyping}
+             onKeyDown={onKey}
+             className="input max-h-[132px] flex-1 resize-none !rounded-3xl !py-2.5"
+           />
+-          {text.trim() || attach ? (
++          {text.trim() || attach || editing ? (
+             <button
+               type="submit"
+-              aria-label="Kirim"
++              aria-label={editing ? 'Kirim versi baru' : 'Kirim'}
++              disabled={!!editing && !text.trim()}
+               className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-black transition active:scale-90"
+             >
+               <SendHorizonal size={19} />
+@@ -591,6 +665,7 @@ export function ChatRoom({
+           deleted={menuFor.deleted}
+           canDeleteAll={menuFor.mine && !menuFor.deleted}
+           onDelete={(scope) => void remove(menuFor, scope)}
++          onReplace={canReplace(menuFor) ? () => startReplace(menuFor) : undefined}
+         />
+       )}
+ 
+@@ -806,7 +881,7 @@ function BubbleBody({
+           <div className={voice ? 'text-right' : m.media ? 'px-2.5 pb-1 pt-1.5' : ''}>
+             {m.story?.kind !== 'mention' && <AppleEmoji text={m.text} />}
+             <span className={`ml-2 inline-block translate-y-[3px] text-[11px] ${mine && !m.failed ? 'text-black/45' : 'text-white/40'}`} suppressHydrationWarning>
+-              {clock(m.createdAt)}
++              {m.edited && 'diganti · '}{clock(m.createdAt)}
+             </span>
+           </div>
+         </div>
+diff --git a/src/components/MessageMenu.tsx b/src/components/MessageMenu.tsx
+index d6773a8..088f8d4 100644
+--- a/src/components/MessageMenu.tsx
++++ b/src/components/MessageMenu.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { AppleEmoji } from './AppleEmoji';
+-import { Copy, Plus, Reply, Trash2 } from 'lucide-react';
++import { Copy, PencilLine, Plus, Reply, Trash2 } from 'lucide-react';
+ import { useState } from 'react';
+ import { copyText } from '@/lib/clipboard';
+ 
+@@ -13,7 +13,7 @@ const MORE = [
+ 
+ /** Menu tahan-lama pada pesan: reaksi emoji, Balas, Salin. Muncul dari bawah layar seperti WhatsApp. */
+ export function MessageMenu({
+-  label, text, mineEmoji, onReact, onReply, onClose, deleted = false, canDeleteAll = false, onDelete,
++  label, text, mineEmoji, onReact, onReply, onClose, deleted = false, canDeleteAll = false, onDelete, onReplace,
+ }: {
+   /** Ringkasan pesan (satu baris) di atas menu. */
+   label: string;
+@@ -28,6 +28,8 @@ export function MessageMenu({
+   /** Pesanku sendiri: boleh dihapus untuk semua orang. */
+   canDeleteAll?: boolean;
+   onDelete: (scope: 'me' | 'all') => void;
++  /** Tarik & ganti; tidak diisi kalau pesan ini tidak bisa diganti. */
++  onReplace?: () => void;
+ }) {
+   const [asking, setAsking] = useState(false);
+   const [more, setMore] = useState(false);
+@@ -85,6 +87,9 @@ export function MessageMenu({
+           </div>
+         )}
+         <button onClick={onReply} className="btn btn-ghost w-full !justify-start"><Reply size={18} /> Balas</button>
++        {onReplace && (
++          <button onClick={onReplace} className="btn btn-ghost w-full !justify-start"><PencilLine size={18} /> Tarik & ganti</button>
++        )}
+         {text && (
+           <button
+             onClick={async () => { if (await copyText(text)) { setCopied(true); setTimeout(onClose, 700); } }}
+diff --git a/src/lib/chatExtras.ts b/src/lib/chatExtras.ts
+index d1a609f..b12ad8f 100644
+--- a/src/lib/chatExtras.ts
++++ b/src/lib/chatExtras.ts
+@@ -20,5 +20,8 @@ export function ensureChatExtras(): Promise<void> {
+     )`;
+     await sql`create index if not exists message_hidden_user_idx on message_hidden (user_id)`;
+     await sql`alter table message_hidden enable row level security`;
+-  }).catch((e) => { ready = null; throw e; }));
++  })
++    // Message Recall+: waktu pesan diganti dengan versi baru.
++    .then(() => once('chatExtras-2', () => sql`alter table messages add column if not exists edited_at bigint`))
++    .catch((e) => { ready = null; throw e; }));
+ }
+diff --git a/src/lib/social.ts b/src/lib/social.ts
+index 66ac02e..c942434 100644
+--- a/src/lib/social.ts
++++ b/src/lib/social.ts
+@@ -101,6 +101,8 @@ export interface MessageView {
+   system: boolean;
+   /** Dihapus untuk semua orang: isi dikosongkan, hanya tersisa penanda. */
+   deleted: boolean;
++  /** Sudah ditarik dan diganti dengan versi baru. */
++  edited?: boolean;
+   createdAt: number;
+   mine: boolean;
+   sender: PublicUser;
+@@ -189,6 +191,7 @@ const viewMessage = (meId: string, r: Row, joinedAt = 0, chatId = ''): MessageVi
+     sticker: deleted ? null : r.sticker ?? null,
+     system: r.system,
+     deleted,
++    edited: !deleted && !!r.editedAt,
+     createdAt: r.createdAt,
+     mine: r.senderId === meId,
+     sender: r.alias && r.senderId && !r.system ? secretUser(chatId, r.senderId, r.alias) : rowUser(r),
+@@ -291,7 +294,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
+   const [members, rows, live] = await Promise.all([
+     sql<Row[]>`select ${userCols()} from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId} order by cm.joined_at`,
+     sql<Row[]>`
+-      select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to, m.alias, m.deleted_at,
++      select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to, m.alias, m.deleted_at, m.edited_at,
+         rm.alias as rm_alias, rm.deleted_at as rm_deleted,
+         rm.text as rm_text, rm.sticker as rm_sticker, rm.media_type as rm_media, rm.sender_id as rm_sender, rm.created_at as rm_at, ru.name as rm_name,
+         m.story_id, m.story_kind, st.author_id as story_owner, st.media_type as story_type, st.media_file as story_file,
+@@ -323,10 +326,11 @@ export async function getChat(meId: string, chatId: string, after = 0) {
+     group by r.message_id, r.emoji
+     order by n desc, first_at`;
+   // Status pesan lama yang berubah (dihapus untuk semua / disembunyikan olehmu) ikut dikirim tiap polling.
+-  const [gone, hid] = await Promise.all([
++  const [gone, hid, changed] = await Promise.all([
+     sql<Row[]>`select id from messages where chat_id = ${chatId} and created_at >= ${chat.joinedAt} and deleted_at is not null order by created_at desc limit 300`,
+     sql<Row[]>`select h.message_id from message_hidden h join messages m on m.id = h.message_id
+       where h.user_id = ${meId} and m.chat_id = ${chatId} order by m.created_at desc limit 300`,
++    sql<Row[]>`select id, text from messages where chat_id = ${chatId} and created_at >= ${chat.joinedAt} and edited_at is not null and deleted_at is null order by edited_at desc limit 300`,
+   ]);
+   return {
+     chat: chatInfo(chat, members.map(rowUser), meId),
+@@ -335,6 +339,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
+     presence,
+     deleted: gone.map((r) => r.id as string),
+     hidden: hid.map((r) => r.messageId as string),
++    edited: changed.map((r) => ({ id: r.id as string, text: r.text as string })),
+   };
+ }
+ 
+@@ -590,6 +595,22 @@ export async function deleteMessage(meId: string, chatId: string, messageId: str
+   return { ok: true };
+ }
+ 
++/** Tarik versi lama dan ganti teksnya. Hanya pengirim; versi lama tidak disimpan. */
++export async function replaceMessage(meId: string, chatId: string, messageId: string, rawText: unknown): Promise<SimpleResult> {
++  await ensureChatExtras();
++  const text = cleanText(rawText);
++  if (!text) return { error: 'Versi baru tidak boleh kosong', status: 400 };
++  const [m] = await sql<Row[]>`
++    select m.sender_id, m.sticker, m.media_type, m.story_kind, m.deleted_at, m.text
++    from messages m join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId}
++    where m.id = ${messageId} and m.chat_id = ${chatId} and not m.system and m.created_at >= cm.joined_at`;
++  if (!m || m.deletedAt) return { error: 'Pesan tidak ditemukan', status: 404 };
++  if (m.senderId !== meId) return { error: 'Hanya pengirim yang bisa mengganti pesan', status: 403 };
++  if (m.sticker || m.mediaType === 'audio' || m.storyKind === 'mention') return { error: 'Pesan ini tidak bisa diganti', status: 400 };
++  if (m.text !== text) await sql`update messages set text = ${text}, edited_at = ${Date.now()} where id = ${messageId} and deleted_at is null`;
++  return { ok: true };
++}
++
+ const normName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+ 
+ /**
+diff --git a/supabase/message-recall.sql b/supabase/message-recall.sql
+new file mode 100644
+index 0000000..360b880
+--- /dev/null
++++ b/supabase/message-recall.sql
+@@ -0,0 +1,2 @@
++-- Opsional: aplikasi menambahkan kolom ini otomatis (src/lib/chatExtras.ts).
++alter table messages add column if not exists edited_at bigint;
+-- 
+2.43.0
+

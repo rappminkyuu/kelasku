@@ -1,0 +1,276 @@
+From 00eb7c129377f8bae6fc1f804ae052abbb175189 Mon Sep 17 00:00:00 2001
+From: rappminkyuu <rappminkyuu@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:36:12 +0000
+Subject: [PATCH] feat: Ghost Mode (sembunyikan status online & penonton story)
+
+---
+ src/app/api/profile/ghost/route.ts     | 20 ++++++++++
+ src/app/api/stories/[id]/view/route.ts |  3 +-
+ src/components/GhostModeToggle.tsx     | 53 ++++++++++++++++++++++++++
+ src/components/ProfileMenu.tsx         |  2 +
+ src/lib/ghost.ts                       | 31 +++++++++++++++
+ src/lib/presence.ts                    |  5 ++-
+ src/lib/stories.ts                     | 17 +++++----
+ supabase/ghost-mode.sql                |  3 ++
+ 8 files changed, 125 insertions(+), 9 deletions(-)
+ create mode 100644 src/app/api/profile/ghost/route.ts
+ create mode 100644 src/components/GhostModeToggle.tsx
+ create mode 100644 src/lib/ghost.ts
+ create mode 100644 supabase/ghost-mode.sql
+
+diff --git a/src/app/api/profile/ghost/route.ts b/src/app/api/profile/ghost/route.ts
+new file mode 100644
+index 0000000..4ad6621
+--- /dev/null
++++ b/src/app/api/profile/ghost/route.ts
+@@ -0,0 +1,20 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { isGhost, setGhost } from '@/lib/ghost';
++
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  return ok({ on: await isGhost(me.id) });
++}
++
++// { on: boolean }
++export async function POST(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  const body = await req.json().catch(() => null);
++  if (typeof body?.on !== 'boolean') return bad('Data tidak valid');
++  await setGhost(me.id, body.on);
++  return ok({ on: body.on });
++}
+diff --git a/src/app/api/stories/[id]/view/route.ts b/src/app/api/stories/[id]/view/route.ts
+index 78f03f6..5fd8522 100644
+--- a/src/app/api/stories/[id]/view/route.ts
++++ b/src/app/api/stories/[id]/view/route.ts
+@@ -1,9 +1,10 @@
+ import { bad, needUser, ok } from '@/lib/api';
++import { isGhost } from '@/lib/ghost';
+ import { markViewed } from '@/lib/stories';
+ 
+ export async function POST(_: Request, { params }: { params: { id: string } }) {
+   const me = await needUser();
+   if (!me) return bad('Belum login', 401);
+-  await markViewed(me.id, params.id);
++  await markViewed(me.id, params.id, await isGhost(me.id));
+   return ok();
+ }
+diff --git a/src/components/GhostModeToggle.tsx b/src/components/GhostModeToggle.tsx
+new file mode 100644
+index 0000000..a817f8f
+--- /dev/null
++++ b/src/components/GhostModeToggle.tsx
+@@ -0,0 +1,53 @@
++'use client';
++import { Ghost } from 'lucide-react';
++import { useEffect, useState } from 'react';
++
++/** Sakelar Ghost Mode di "Pengaturan dan privasi". */
++export function GhostModeToggle() {
++  const [on, setOn] = useState<boolean | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++
++  useEffect(() => {
++    fetch('/api/profile/ghost', { cache: 'no-store' })
++      .then(async (res) => {
++        if (!res.ok) throw new Error();
++        setOn((await res.json()).on);
++      })
++      .catch(() => setError('Gagal memuat Ghost Mode. Tutup lalu buka lagi.'));
++  }, []);
++
++  async function toggle() {
++    setBusy(true);
++    setError('');
++    const res = await fetch('/api/profile/ghost', {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json' },
++      body: JSON.stringify({ on: !on }),
++    }).catch(() => null);
++    setBusy(false);
++    if (res?.ok) setOn(!on);
++    else setError('Gagal mengubah Ghost Mode. Coba lagi.');
++  }
++
++  return (
++    <section className="p-4">
++      <div className="flex items-center justify-between gap-3">
++        <h3 className="flex items-center gap-2 text-base font-extrabold"><Ghost size={17} /> Ghost Mode</h3>
++        <button
++          type="button"
++          role="switch"
++          aria-checked={!!on}
++          aria-label="Ghost Mode"
++          onClick={toggle}
++          disabled={busy || on === null}
++          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${on ? 'bg-green-500' : 'bg-white/20'}`}
++        >
++          <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : ''}`} />
++        </button>
++      </div>
++      <p className="mt-2 text-sm text-white/60">Status online dan terakhir dilihat disembunyikan, dan kamu tidak muncul di daftar penonton story. Kalau kamu memberi reaksi ke story, namamu tetap terlihat.</p>
++      {error && <p className="mt-2 text-sm text-red-400" role="alert">{error}</p>}
++    </section>
++  );
++}
+diff --git a/src/components/ProfileMenu.tsx b/src/components/ProfileMenu.tsx
+index 20afd00..7e1729d 100644
+--- a/src/components/ProfileMenu.tsx
++++ b/src/components/ProfileMenu.tsx
+@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
+ import { copyText } from '@/lib/clipboard';
+ import { linkBox } from '@/lib/dialog';
+ import type { PublicUser } from '@/lib/types';
++import { GhostModeToggle } from './GhostModeToggle';
+ import { LogoutButton } from './LogoutButton';
+ import { ChangePin, EditProfile } from './ProfileSettings';
+ 
+@@ -87,6 +88,7 @@ export function ProfileMenu({ user }: { user: PublicUser }) {
+                 <EditProfile me={user} onSaved={() => setPanel(null)} />
+               ) : (
+                 <div className="divide-y divide-white/10">
++                  <GhostModeToggle />
+                   <section>
+                     <h3 className="flex items-center gap-2 px-4 pt-4 text-base font-extrabold"><KeyRound size={17} /> Ubah PIN</h3>
+                     <ChangePin />
+diff --git a/src/lib/ghost.ts b/src/lib/ghost.ts
+new file mode 100644
+index 0000000..4531f88
+--- /dev/null
++++ b/src/lib/ghost.ts
+@@ -0,0 +1,31 @@
++import { sql } from './db';
++import { once } from './once';
++import { ensureStories } from './storiesDb';
++
++/**
++ * Ghost Mode: melihat konten tanpa status online / terakhir dilihat, dan tanpa masuk daftar penonton story.
++ * SQL yang sama ada di supabase/ghost-mode.sql.
++ */
++let ready: Promise<void> | null = null;
++export function ensureGhost(): Promise<void> {
++  return (ready ??= (async () => {
++    await ensureStories();
++    await once('ghost-1', async () => {
++      await sql`alter table users add column if not exists ghost_mode boolean not null default false`;
++      await sql`alter table story_views add column if not exists ghost boolean not null default false`;
++    });
++  })().catch((e) => { ready = null; throw e; }));
++}
++
++export async function isGhost(userId: string): Promise<boolean> {
++  await ensureGhost();
++  const [r] = await sql`select 1 from users where id = ${userId} and ghost_mode`;
++  return !!r;
++}
++
++/** Saat dinyalakan, status online dan "terakhir dilihat" yang sudah tercatat ikut dihapus. */
++export async function setGhost(userId: string, on: boolean) {
++  await ensureGhost();
++  if (on) await sql`update users set ghost_mode = true, online_until = 0, last_seen = 0 where id = ${userId}`;
++  else await sql`update users set ghost_mode = false where id = ${userId}`;
++}
+diff --git a/src/lib/presence.ts b/src/lib/presence.ts
+index 04d0e4a..b50d46e 100644
+--- a/src/lib/presence.ts
++++ b/src/lib/presence.ts
+@@ -1,5 +1,6 @@
+ import { ensureChatExtras } from './chatExtras';
+ import { sql } from './db';
++import { ensureGhost } from './ghost';
+ 
+ /** Klien mengirim detak tiap 20 dtk; lewat 45 dtk tanpa detak = offline. */
+ export const ONLINE_MS = 45_000;
+@@ -7,8 +8,10 @@ export const ONLINE_MS = 45_000;
+ export const TYPING_MS = 6_000;
+ 
+ export async function touchPresence(userId: string, online: boolean) {
++  await ensureGhost();
+   const now = Date.now();
+-  await sql`update users set last_seen = ${now}, online_until = ${online ? now + ONLINE_MS : 0} where id = ${userId}`;
++  // Ghost Mode: kehadiran tidak dicatat sama sekali.
++  await sql`update users set last_seen = ${now}, online_until = ${online ? now + ONLINE_MS : 0} where id = ${userId} and not ghost_mode`;
+ }
+ 
+ /** secret = sedang mengetik sebagai Identitas Rahasia: yang tampil ke orang lain adalah nama samaran, bukan nama asli. */
+diff --git a/src/lib/stories.ts b/src/lib/stories.ts
+index c0e79d5..cc03a19 100644
+--- a/src/lib/stories.ts
++++ b/src/lib/stories.ts
+@@ -1,5 +1,6 @@
+ import { randomUUID } from 'crypto';
+ import { sql } from './db';
++import { ensureGhost } from './ghost';
+ import { removeUpload } from './files';
+ import type { PostMusic } from './music';
+ import { pushChatMessage } from './push';
+@@ -71,6 +72,7 @@ export async function getStories(meId: string, userId: string, onlyActive = true
+   await ensureStories();
+   const cut = onlyActive ? cutoff() : 0;
+   const mine = meId === userId;
++  await ensureGhost();
+   const rows = await sql<Row[]>`
+     select s.id, s.text, s.media_type, s.media_file, s.media_w, s.media_h, s.created_at,
+       s.mentions_hidden, s.reshare_of, s.reshare_user, s.music, s.deleted_at,
+@@ -78,7 +80,7 @@ export async function getStories(meId: string, userId: string, onlyActive = true
+       exists(select 1 from stories x where x.reshare_of = s.id and x.author_id = ${meId} and x.deleted_at is null) as shared_by_me,
+       exists(select 1 from story_likes l where l.story_id = s.id and l.user_id = ${meId}) as liked,
+       (select emoji from story_likes l where l.story_id = s.id and l.user_id = ${meId}) as reaction,
+-      (select count(*) from story_views v where v.story_id = s.id)::int as view_count,
++      (select count(*) from story_views v where v.story_id = s.id and not v.ghost)::int as view_count,
+       (select count(*) from story_likes l where l.story_id = s.id)::int as like_count
+     from stories s where s.author_id = ${userId} and s.created_at > ${cut}
+       ${onlyActive ? sql`and s.deleted_at is null` : sql``}
+@@ -198,13 +200,13 @@ export async function deleteStory(me: PublicUser, id: string) {
+ }
+ 
+ /** Catat bahwa kamu sudah melihat story orang lain (yang masih aktif). */
+-export async function markViewed(meId: string, id: string) {
+-  await ensureStories();
++export async function markViewed(meId: string, id: string, ghost = false) {
++  await ensureGhost();
+   await sql`
+-    insert into story_views (story_id, user_id, viewed_at)
+-    select ${id}, ${meId}, ${Date.now()}
++    insert into story_views (story_id, user_id, viewed_at, ghost)
++    select ${id}, ${meId}, ${Date.now()}, ${ghost}::boolean
+     where exists (select 1 from stories where id = ${id} and author_id <> ${meId} and created_at > ${cutoff()} and deleted_at is null)
+-    on conflict do nothing`;
++    on conflict (story_id, user_id) do update set ghost = false where story_views.ghost and not excluded.ghost`;
+ }
+ 
+ /** Pasang / ganti / lepas reaksi (emoji sama = lepas). Mengembalikan null kalau tidak boleh. */
+@@ -230,12 +232,13 @@ export async function replyTarget(meId: string, id: string): Promise<string | nu
+ 
+ /** Siapa saja yang melihat / menyukai. Hanya untuk pemilik story. */
+ export async function getViewers(meId: string, id: string): Promise<StoryViewer[] | null> {
++  await ensureGhost();
+   const [s] = await sql`select 1 from stories where id = ${id} and author_id = ${meId}`;
+   if (!s) return null;
+   const rows = await sql<Row[]>`
+     select v.viewed_at, ${userCols()},
+       (select emoji from story_likes l where l.story_id = v.story_id and l.user_id = v.user_id) as reaction
+     from story_views v join users u on u.id = v.user_id
+-    where v.story_id = ${id} order by v.viewed_at desc`;
++    where v.story_id = ${id} and not v.ghost order by v.viewed_at desc`;
+   return rows.map((r) => ({ user: rowUser(r), at: Number(r.viewedAt), reaction: r.reaction ?? null }));
+ }
+\ No newline at end of file
+diff --git a/supabase/ghost-mode.sql b/supabase/ghost-mode.sql
+new file mode 100644
+index 0000000..6e87e5d
+--- /dev/null
++++ b/supabase/ghost-mode.sql
+@@ -0,0 +1,3 @@
++-- Opsional: aplikasi menambahkan kolom ini otomatis (src/lib/ghost.ts). Jalankan manual hanya kalau mau.
++alter table users add column if not exists ghost_mode boolean not null default false;
++alter table story_views add column if not exists ghost boolean not null default false;
+-- 
+2.43.0
+

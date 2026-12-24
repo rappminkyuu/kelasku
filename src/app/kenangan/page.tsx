@@ -1,7 +1,9 @@
 import { History } from 'lucide-react';
 import { Header } from '@/components/Header';
+import { MemoryAlbums } from '@/components/MemoryAlbums';
 import { PostCard } from '@/components/PostCard';
 import { requireMe } from '@/lib/auth';
+import { listAlbums } from '@/lib/autoMemories';
 import { today } from '@/lib/memories';
 import { listMemoryPosts, type PostView } from '@/lib/queries';
 
@@ -13,7 +15,7 @@ const WIB = 7 * 3600_000;
 export default async function KenanganPage() {
   const me = await requireMe('/kenangan');
   const t = today();
-  const posts = await listMemoryPosts(me, { mmdd: t.mmdd, before: t.before });
+  const [posts, albums] = await Promise.all([listMemoryPosts(me, { mmdd: t.mmdd, before: t.before }), listAlbums()]);
 
   const byYear = new Map<number, PostView[]>();
   for (const p of posts) {
@@ -28,6 +30,7 @@ export default async function KenanganPage() {
   return (
     <>
       <Header title="Kenangan Hari Ini" back />
+      <MemoryAlbums albums={albums} />
       <div className="border-b border-white/10 px-4 py-5">
         <p className="text-sm font-bold uppercase tracking-[0.16em] text-white/50">{t.label}</p>
         <h2 className="mt-1 text-2xl font-extrabold">Di hari yang sama, dulu…</h2>
