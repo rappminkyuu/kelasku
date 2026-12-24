@@ -1,6 +1,6 @@
 'use client';
 import { Room, RoomEvent, Track, VideoPresets } from 'livekit-client';
-import { Mic, MicOff, SendHorizonal, SwitchCamera, Volume2, X } from 'lucide-react';
+import { FlipHorizontal2, Mic, MicOff, SendHorizonal, SwitchCamera, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 type Comment = { id: string; name: string; text: string };
@@ -16,6 +16,7 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
   const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [front, setFront] = useState(false);
+  const [mirror, setMirror] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -24,10 +25,10 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
     let closed = false;
     const r = new Room({ adaptiveStream: true, dynacast: true, videoCaptureDefaults: { facingMode: 'environment', resolution: VideoPresets.h540.resolution } });
     room.current = r;
-    const add = (track: Track, mirror = false) => {
+    const add = (track: Track) => {
       const el = track.attach();
       if (track.kind === Track.Kind.Video) {
-        el.className = `min-h-0 min-w-0 flex-1 object-cover ${mirror ? '-scale-x-100' : ''}`;
+        el.className = 'min-h-0 min-w-0 flex-1 object-cover';
         setVideos((n) => n + 1);
       }
       stage.current?.appendChild(el);
@@ -87,7 +88,7 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
     const track = room.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack;
     if (!track) return;
     await track.restartTrack({ facingMode: front ? 'environment' : 'user' });
-    track.attachedElements.forEach((el) => el.classList.toggle('-scale-x-100', !front));
+    setMirror(!front); // bawaan: kamera depan mirror, belakang tidak
     setFront(!front);
   }
 
@@ -95,7 +96,7 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
   return (
     <div className="fixed inset-0 z-[60] bg-black">
       <div className="relative mx-auto h-dvh max-w-xl overflow-hidden">
-        <div ref={stage} className="flex h-full flex-col" />
+        <div ref={stage} className={`flex h-full flex-col ${mirror ? '[&_video]:-scale-x-100' : ''}`} />
         {(status || videos < 1) && <p className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-white/70">{status || 'Menunggu penyiar…'}</p>}
 
         <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent p-3 pt-[max(env(safe-area-inset-top),12px)]">
@@ -104,6 +105,7 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
           <span className="shrink-0 text-xs text-white/70">{viewers} penonton</span>
           {host && <button onClick={toggleMic} aria-label={muted ? 'Nyalakan mikrofon' : 'Matikan mikrofon'} className={round}>{muted ? <MicOff size={18} /> : <Mic size={18} />}</button>}
           {host && <button onClick={flip} aria-label="Ganti kamera" className={round}><SwitchCamera size={18} /></button>}
+          <button onClick={() => setMirror((m) => !m)} aria-label="Mirror" aria-pressed={mirror} className={mirror ? 'grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black' : round}><FlipHorizontal2 size={18} /></button>
           <button onClick={onClose} aria-label={host ? 'Akhiri siaranku' : 'Tutup'} className={round}><X size={20} /></button>
         </div>
 
