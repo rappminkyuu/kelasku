@@ -44,7 +44,11 @@ export async function listAlbums(month: string | null = null): Promise<MemoryAlb
 
   const albums = new Map<string, MemoryAlbum>();
   for (const r of rows) {
-    const album = albums.get(r.month) ?? { month: r.month, label: monthLabel(r.month), items: [] };
+    const album: MemoryAlbum = albums.get(r.month) ?? {
+      month: r.month,
+      label: monthLabel(r.month),
+      items: [],
+    };
     album.items.push({ id: r.id, media: rowMedia(r)!, text: r.text, author: r.uId ? rowUser(r) : GONE, createdAt: Number(r.createdAt) });
     albums.set(r.month, album);
   }
