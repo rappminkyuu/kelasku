@@ -20,5 +20,8 @@ export function ensureChatExtras(): Promise<void> {
     )`;
     await sql`create index if not exists message_hidden_user_idx on message_hidden (user_id)`;
     await sql`alter table message_hidden enable row level security`;
-  }).catch((e) => { ready = null; throw e; }));
+  })
+    // Message Recall+: waktu pesan diganti dengan versi baru.
+    .then(() => once('chatExtras-2', () => sql`alter table messages add column if not exists edited_at bigint`))
+    .catch((e) => { ready = null; throw e; }));
 }

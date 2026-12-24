@@ -1,6 +1,6 @@
 'use client';
 import { AppleEmoji } from './AppleEmoji';
-import { Ban, BookmarkPlus, Check, ImagePlus, Mic, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
+import { Ban, BookmarkPlus, Check, ImagePlus, Mic, PencilLine, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clock, dayLabel, handleOf, lastSeenLabel, sameDay } from '@/lib/format';
@@ -30,6 +30,21 @@ const order = (list: Msg[]) => [
   ...list.filter((m) => !isTemp(m)).sort((a, b) => a.createdAt - b.createdAt),
   ...list.filter(isTemp),
 ];
+
+/** Terapkan versi baru ke pesan dan ke kutipan yang menunjuk pesan itu. */
+function applyEdits(list: Msg[], next: Map<string, string>): Msg[] {
+  let dirty = false;
+  const out = list.map((m) => {
+    const text = m.deleted ? undefined : next.get(m.id);
+    const quote = m.replyTo && !m.replyTo.deleted ? next.get(m.replyTo.id) : undefined;
+    const own = text !== undefined && (text !== m.text || !m.edited);
+    const quoted = quote !== undefined && quote !== m.replyTo!.text;
+    if (!own && !quoted) return m;
+    dirty = true;
+    return { ...m, ...(own ? { text, edited: true } : {}), ...(quoted ? { replyTo: { ...m.replyTo!, text: quote! } } : {}) };
+  });
+  return dirty ? out : list;
+}
 
 type Reactions = Record<string, ReactionView[]>;
 
@@ -75,6 +90,8 @@ export function ChatRoom({
   const [recording, setRecording] = useState(false);
   const [reactions, setReactions] = useState<Reactions>(initialReactions);
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
+  const [editing, setEditing] = useState<Msg | null>(null);
+  const saving = useRef(false);
   const [menuFor, setMenuFor] = useState<Msg | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [identityOpen, setIdentityOpen] = useState(false);
@@ -144,7 +161,7 @@ export function ChatRoom({
             return;
           }
           if (res.ok && !stopped) {
-            const data = (await res.json()) as { chat: ChatInfo; messages: MessageView[]; reactions?: Reactions; presence: Presence; deleted?: string[]; hidden?: string[] };
+            const data = (await res.json()) as { chat: ChatInfo; messages: MessageView[]; reactions?: Reactions; presence: Presence; deleted?: string[]; hidden?: string[]; edited?: { id: string; text: string }[] };
             setChat(data.chat);
             setPresence(data.presence);
             if (data.reactions) setReactions(data.reactions);
@@ -156,6 +173,10 @@ export function ChatRoom({
                 if (!prev.some((m) => hid.has(m.id) || (gone.has(m.id) && !m.deleted))) return prev;
                 return prev.filter((m) => !hid.has(m.id)).map((m) => (gone.has(m.id) && !m.deleted ? blank(m) : m));
               });
+            }
+            if (data.edited?.length) {
+              const next = new Map(data.edited.map((e) => [e.id, e.text]));
+              setMsgs((prev) => applyEdits(prev, next));
             }
             if (data.messages.length) {
               lastTs.current = Math.max(lastTs.current, ...data.messages.map((m) => m.createdAt));
@@ -260,7 +281,45 @@ export function ChatRoom({
     return chat.members.find((m) => m.id === meId) ?? { id: meId, role: 'student', name: 'Kamu', bio: '', avatar: null, cover: null };
   };
 
+  const canReplace = (m: Msg) => m.mine && !isTemp(m) && !m.deleted && !m.sticker && m.media?.type !== 'audio' && m.story?.kind !== 'mention';
+
+  function setDraft(value: string) {
+    setText(value);
+    requestAnimationFrame(() => { if (input.current) grow(input.current); });
+  }
+
+  function startReplace(m: Msg) {
+    setMenuFor(null);
+    stopTyping();
+    setReplyTo(null);
+    setAttach(null);
+    setStickers(false);
+    setEditing(m);
+    setDraft(m.text);
+    input.current?.focus();
+  }
+
+  function cancelReplace() {
+    setEditing(null);
+    setDraft('');
+  }
+
+  async function replace(m: Msg) {
+    const body = text.trim();
+    if (!body || saving.current) return;
+    if (body === m.text) return cancelReplace();
+    saving.current = true;
+    const res = await fetch(`/api/chats/${chatId}/messages/${m.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: body }),
+    }).catch(() => null);
+    saving.current = false;
+    if (!res?.ok) return setNote('Pesan gagal diganti, coba lagi');
+    setMsgs((prev) => applyEdits(prev, new Map([[m.id, body]])));
+    cancelReplace();
+  }
+
   function send() {
+    if (editing) return void replace(editing);
     const body = text.trim();
     const file = attach;
     if (!body && !file) return;
@@ -333,6 +392,7 @@ export function ChatRoom({
     setMenuFor(null);
     if (isTemp(m)) return discard(m);
     if (replyTo?.id === m.id) setReplyTo(null);
+    if (editing?.id === m.id) cancelReplace();
     setMsgs((prev) => (scope === 'me' ? prev.filter((x) => x.id !== m.id) : prev.map((x) => (x.id === m.id ? blank(x) : x))));
     if (scope === 'all') setReactions((prev) => ({ ...prev, [m.id]: [] }));
     const res = await fetch(`/api/chats/${chatId}/messages/${m.id}`, {
@@ -347,6 +407,7 @@ export function ChatRoom({
   function startReply(m: Msg) {
     if (isTemp(m) || m.system || m.deleted) return;
     setMenuFor(null);
+    if (editing) cancelReplace();
     setReplyTo(m);
     input.current?.focus();
   }
@@ -476,6 +537,18 @@ export function ChatRoom({
           )}
         </div>
 
+        {editing && (
+          <div className="flex shrink-0 items-center gap-3 border-t border-white/10 bg-black/80 px-4 py-2 backdrop-blur-xl">
+            <PencilLine size={18} className="shrink-0 text-white/50" />
+            <div className="min-w-0 flex-1 border-l-4 border-white/60 pl-2.5 text-[13px] leading-tight">
+              <p className="truncate font-bold">Ganti pesan</p>
+              <p className="truncate text-white/60">{labelOf(editing)}</p>
+            </div>
+            <button type="button" onClick={cancelReplace} aria-label="Batal mengganti" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-white/10">
+              <X size={16} />
+            </button>
+          </div>
+        )}
         {replyTo && (
           <div className="flex shrink-0 items-center gap-3 border-t border-white/10 bg-black/80 px-4 py-2 backdrop-blur-xl">
             <Reply size={18} className="shrink-0 text-white/50" />
@@ -539,10 +612,10 @@ export function ChatRoom({
             hidden
             onChange={(e) => setAttach(e.target.files?.[0] ?? null)}
           />
-          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Kirim foto atau video" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10">
+          <button type="button" hidden={!!editing} onClick={() => fileInput.current?.click()} aria-label="Kirim foto atau video" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10">
             <ImagePlus size={21} />
           </button>
-          <button type="button" onClick={() => setStickers((o) => !o)} aria-pressed={stickers} aria-label="Stiker" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10 ${stickers ? 'bg-white/10' : ''}`}>
+          <button type="button" hidden={!!editing} onClick={() => setStickers((o) => !o)} aria-pressed={stickers} aria-label="Stiker" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-white/10 ${stickers ? 'bg-white/10' : ''}`}>
             <Sticker size={21} />
           </button>
           <textarea
@@ -552,15 +625,16 @@ export function ChatRoom({
             maxLength={2000}
             placeholder="Tulis pesan…"
             aria-label="Tulis pesan"
-            onChange={(e) => { setText(e.target.value); grow(e.target); noteTyping(e.target.value); }}
+            onChange={(e) => { setText(e.target.value); grow(e.target); if (!editing) noteTyping(e.target.value); }}
             onBlur={stopTyping}
             onKeyDown={onKey}
             className="input max-h-[132px] flex-1 resize-none !rounded-3xl !py-2.5"
           />
-          {text.trim() || attach ? (
+          {text.trim() || attach || editing ? (
             <button
               type="submit"
-              aria-label="Kirim"
+              aria-label={editing ? 'Kirim versi baru' : 'Kirim'}
+              disabled={!!editing && !text.trim()}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-black transition active:scale-90"
             >
               <SendHorizonal size={19} />
@@ -591,6 +665,7 @@ export function ChatRoom({
           deleted={menuFor.deleted}
           canDeleteAll={menuFor.mine && !menuFor.deleted}
           onDelete={(scope) => void remove(menuFor, scope)}
+          onReplace={canReplace(menuFor) ? () => startReplace(menuFor) : undefined}
         />
       )}
 
@@ -806,7 +881,7 @@ function BubbleBody({
           <div className={voice ? 'text-right' : m.media ? 'px-2.5 pb-1 pt-1.5' : ''}>
             {m.story?.kind !== 'mention' && <AppleEmoji text={m.text} />}
             <span className={`ml-2 inline-block translate-y-[3px] text-[11px] ${mine && !m.failed ? 'text-black/45' : 'text-white/40'}`} suppressHydrationWarning>
-              {clock(m.createdAt)}
+              {m.edited && 'diganti · '}{clock(m.createdAt)}
             </span>
           </div>
         </div>

@@ -101,6 +101,8 @@ export interface MessageView {
   system: boolean;
   /** Dihapus untuk semua orang: isi dikosongkan, hanya tersisa penanda. */
   deleted: boolean;
+  /** Sudah ditarik dan diganti dengan versi baru. */
+  edited?: boolean;
   createdAt: number;
   mine: boolean;
   sender: PublicUser;
@@ -189,6 +191,7 @@ const viewMessage = (meId: string, r: Row, joinedAt = 0, chatId = ''): MessageVi
     sticker: deleted ? null : r.sticker ?? null,
     system: r.system,
     deleted,
+    edited: !deleted && !!r.editedAt,
     createdAt: r.createdAt,
     mine: r.senderId === meId,
     sender: r.alias && r.senderId && !r.system ? secretUser(chatId, r.senderId, r.alias) : rowUser(r),
@@ -291,7 +294,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
   const [members, rows, live] = await Promise.all([
     sql<Row[]>`select ${userCols()} from chat_members cm join users u on u.id = cm.user_id where cm.chat_id = ${chatId} order by cm.joined_at`,
     sql<Row[]>`
-      select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to, m.alias, m.deleted_at,
+      select m.id, m.sender_id, m.text, m.system, m.sticker, m.media_type, m.media_file, m.media_w, m.media_h, m.media_dur, m.media_wave, m.created_at, m.reply_to, m.alias, m.deleted_at, m.edited_at,
         rm.alias as rm_alias, rm.deleted_at as rm_deleted,
         rm.text as rm_text, rm.sticker as rm_sticker, rm.media_type as rm_media, rm.sender_id as rm_sender, rm.created_at as rm_at, ru.name as rm_name,
         m.story_id, m.story_kind, st.author_id as story_owner, st.media_type as story_type, st.media_file as story_file,
@@ -323,10 +326,11 @@ export async function getChat(meId: string, chatId: string, after = 0) {
     group by r.message_id, r.emoji
     order by n desc, first_at`;
   // Status pesan lama yang berubah (dihapus untuk semua / disembunyikan olehmu) ikut dikirim tiap polling.
-  const [gone, hid] = await Promise.all([
+  const [gone, hid, changed] = await Promise.all([
     sql<Row[]>`select id from messages where chat_id = ${chatId} and created_at >= ${chat.joinedAt} and deleted_at is not null order by created_at desc limit 300`,
     sql<Row[]>`select h.message_id from message_hidden h join messages m on m.id = h.message_id
       where h.user_id = ${meId} and m.chat_id = ${chatId} order by m.created_at desc limit 300`,
+    sql<Row[]>`select id, text from messages where chat_id = ${chatId} and created_at >= ${chat.joinedAt} and edited_at is not null and deleted_at is null order by edited_at desc limit 300`,
   ]);
   return {
     chat: chatInfo(chat, members.map(rowUser), meId),
@@ -335,6 +339,7 @@ export async function getChat(meId: string, chatId: string, after = 0) {
     presence,
     deleted: gone.map((r) => r.id as string),
     hidden: hid.map((r) => r.messageId as string),
+    edited: changed.map((r) => ({ id: r.id as string, text: r.text as string })),
   };
 }
 
@@ -587,6 +592,22 @@ export async function deleteMessage(meId: string, chatId: string, messageId: str
     return { ok: true };
   }
   await sql`insert into message_hidden (message_id, user_id, created_at) values (${messageId}, ${meId}, ${Date.now()}) on conflict do nothing`;
+  return { ok: true };
+}
+
+/** Tarik versi lama dan ganti teksnya. Hanya pengirim; versi lama tidak disimpan. */
+export async function replaceMessage(meId: string, chatId: string, messageId: string, rawText: unknown): Promise<SimpleResult> {
+  await ensureChatExtras();
+  const text = cleanText(rawText);
+  if (!text) return { error: 'Versi baru tidak boleh kosong', status: 400 };
+  const [m] = await sql<Row[]>`
+    select m.sender_id, m.sticker, m.media_type, m.story_kind, m.deleted_at, m.text
+    from messages m join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId}
+    where m.id = ${messageId} and m.chat_id = ${chatId} and not m.system and m.created_at >= cm.joined_at`;
+  if (!m || m.deletedAt) return { error: 'Pesan tidak ditemukan', status: 404 };
+  if (m.senderId !== meId) return { error: 'Hanya pengirim yang bisa mengganti pesan', status: 403 };
+  if (m.sticker || m.mediaType === 'audio' || m.storyKind === 'mention') return { error: 'Pesan ini tidak bisa diganti', status: 400 };
+  if (m.text !== text) await sql`update messages set text = ${text}, edited_at = ${Date.now()} where id = ${messageId} and deleted_at is null`;
   return { ok: true };
 }
 

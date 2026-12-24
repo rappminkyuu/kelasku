@@ -1,6 +1,6 @@
 'use client';
 import { AppleEmoji } from './AppleEmoji';
-import { Copy, Plus, Reply, Trash2 } from 'lucide-react';
+import { Copy, PencilLine, Plus, Reply, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { copyText } from '@/lib/clipboard';
 
@@ -13,7 +13,7 @@ const MORE = [
 
 /** Menu tahan-lama pada pesan: reaksi emoji, Balas, Salin. Muncul dari bawah layar seperti WhatsApp. */
 export function MessageMenu({
-  label, text, mineEmoji, onReact, onReply, onClose, deleted = false, canDeleteAll = false, onDelete,
+  label, text, mineEmoji, onReact, onReply, onClose, deleted = false, canDeleteAll = false, onDelete, onReplace,
 }: {
   /** Ringkasan pesan (satu baris) di atas menu. */
   label: string;
@@ -28,6 +28,8 @@ export function MessageMenu({
   /** Pesanku sendiri: boleh dihapus untuk semua orang. */
   canDeleteAll?: boolean;
   onDelete: (scope: 'me' | 'all') => void;
+  /** Tarik & ganti; tidak diisi kalau pesan ini tidak bisa diganti. */
+  onReplace?: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [more, setMore] = useState(false);
@@ -85,6 +87,9 @@ export function MessageMenu({
           </div>
         )}
         <button onClick={onReply} className="btn btn-ghost w-full !justify-start"><Reply size={18} /> Balas</button>
+        {onReplace && (
+          <button onClick={onReplace} className="btn btn-ghost w-full !justify-start"><PencilLine size={18} /> Tarik & ganti</button>
+        )}
         {text && (
           <button
             onClick={async () => { if (await copyText(text)) { setCopied(true); setTimeout(onClose, 700); } }}
