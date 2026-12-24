@@ -4,6 +4,7 @@ import { BottomNav } from '@/components/BottomNav';
 import { getMe } from '@/lib/auth';
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource/bebas-neue';
+import { ImageCache } from '@/components/ImageCache';
 import { DialogHost } from '@/components/DialogHost';
 import { NoImageMenu } from '@/components/NoImageMenu';
 import { NativeGalleryBridge } from '@/components/NativeGalleryBridge';
@@ -33,6 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <NativeGalleryBridge />
         <DialogHost />
         <NoImageMenu />
+        <ImageCache />
       </body>
     </html>
   );

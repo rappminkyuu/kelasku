@@ -9,6 +9,10 @@ const nextConfig = {
   // Dipakai halaman preview link (/s/:id) untuk mengecilkan foto asli sebelum dikirim ke WhatsApp dsb.
   images: { remotePatterns: r2Pattern ? [r2Pattern] : [] },
   // Foto/video dibuka lewat domain sendiri (/m/<file>) lalu diteruskan ke R2. Alamat r2.dev langsung diblokir sebagian provider internet di Indonesia.
+  // Header cache: file upload tidak pernah berubah (nama acak), jadi browser boleh menyimpannya setahun.
+  async headers() {
+    return [{ source: '/m/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }];
+  },
   async rewrites() {
     if (!r2) return [];
     return [{ source: '/m/:file', destination: `${r2.replace(/\/$/, '')}/:file` }];
