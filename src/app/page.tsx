@@ -1,4 +1,4 @@
-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -20,6 +20,7 @@ export default async function Home() {
     { href: '/galeri', label: 'Galeri', Icon: Images, badge: 0 },
     { href: '/random-picture', label: 'Random', Icon: Camera, badge: 0 },
     { href: '/film', label: 'Film', Icon: Clapperboard, badge: 0 },
+    { href: '/canvas', label: 'Canvas', Icon: Palette, badge: 0 },
     ...(me.role !== 'guest'
       ? [
           { href: '/saran', label: 'Saran', Icon: Inbox, badge: 0 },
