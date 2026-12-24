@@ -24,6 +24,7 @@ Pertama kali jalan (setelah database dan R2 diatur, lihat bagian Data), dibuat s
 ## Fitur sosial
 
 - **Follow**: tombol Ikuti di profil teman dan di tab Teman. Saling follow tampil sebagai "Teman". Beranda punya tab Mengikuti.
+- **Jaringan Pertemanan**: pintasan Jaringan di Beranda (`/pertemanan`) menampilkan siapa mengikuti siapa sebagai jaringan interaktif. Geser, cubit untuk memperbesar, seret foto, cari nama, saring Teman saja, dan ketuk foto untuk melihat jumlah teman serta jalur terpendek ke kamu.
 - **Profil ala TikTok**: Mengikuti, Pengikut, dan total Suka (dari semua postingan dan balasan). Tap angka Mengikuti/Pengikut untuk melihat daftarnya.
 - **Salin link profil**: tombol Salin link membagikan `/u/<id>`. Orang yang belum login diarahkan ke halaman masuk lalu dibawa balik ke profil itu.
 - **Foto profil**: tap foto di profil untuk melihatnya membesar ke tengah layar (animasi).

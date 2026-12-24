@@ -1,4 +1,4 @@
-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -15,6 +15,7 @@ export default async function Home() {
   const shortcuts = [
     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', Icon: CalendarCheck, badge: 0 }] : []),
     { href: '/kenangan', label: 'Kenangan', Icon: History, badge: memories },
+    { href: '/pertemanan', label: 'Jaringan', Icon: Waypoints, badge: 0 },
     { href: '/wrapped', label: 'Wrapped', Icon: Sparkles, badge: 0 },
     { href: '/apresiasi', label: 'Apresiasi', Icon: HeartHandshake, badge: 0 },
     { href: '/galeri', label: 'Galeri', Icon: Images, badge: 0 },
