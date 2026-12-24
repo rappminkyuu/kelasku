@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { copyText } from '@/lib/clipboard';
 import { linkBox } from '@/lib/dialog';
 import type { PublicUser } from '@/lib/types';
+import { GhostModeToggle } from './GhostModeToggle';
 import { LogoutButton } from './LogoutButton';
 import { ChangePin, EditProfile } from './ProfileSettings';
 
@@ -87,6 +88,7 @@ export function ProfileMenu({ user }: { user: PublicUser }) {
                 <EditProfile me={user} onSaved={() => setPanel(null)} />
               ) : (
                 <div className="divide-y divide-white/10">
+                  <GhostModeToggle />
                   <section>
                     <h3 className="flex items-center gap-2 px-4 pt-4 text-base font-extrabold"><KeyRound size={17} /> Ubah PIN</h3>
                     <ChangePin />

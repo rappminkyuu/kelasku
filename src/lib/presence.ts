@@ -1,5 +1,6 @@
 import { ensureChatExtras } from './chatExtras';
 import { sql } from './db';
+import { ensureGhost } from './ghost';
 
 /** Klien mengirim detak tiap 20 dtk; lewat 45 dtk tanpa detak = offline. */
 export const ONLINE_MS = 45_000;
@@ -7,8 +8,10 @@ export const ONLINE_MS = 45_000;
 export const TYPING_MS = 6_000;
 
 export async function touchPresence(userId: string, online: boolean) {
+  await ensureGhost();
   const now = Date.now();
-  await sql`update users set last_seen = ${now}, online_until = ${online ? now + ONLINE_MS : 0} where id = ${userId}`;
+  // Ghost Mode: kehadiran tidak dicatat sama sekali.
+  await sql`update users set last_seen = ${now}, online_until = ${online ? now + ONLINE_MS : 0} where id = ${userId} and not ghost_mode`;
 }
 
 /** secret = sedang mengetik sebagai Identitas Rahasia: yang tampil ke orang lain adalah nama samaran, bukan nama asli. */

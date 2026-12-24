@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { sql } from './db';
+import { ensureGhost } from './ghost';
 import { removeUpload } from './files';
 import type { PostMusic } from './music';
 import { pushChatMessage } from './push';
@@ -71,6 +72,7 @@ export async function getStories(meId: string, userId: string, onlyActive = true
   await ensureStories();
   const cut = onlyActive ? cutoff() : 0;
   const mine = meId === userId;
+  await ensureGhost();
   const rows = await sql<Row[]>`
     select s.id, s.text, s.media_type, s.media_file, s.media_w, s.media_h, s.created_at,
       s.mentions_hidden, s.reshare_of, s.reshare_user, s.music, s.deleted_at,
@@ -78,7 +80,7 @@ export async function getStories(meId: string, userId: string, onlyActive = true
       exists(select 1 from stories x where x.reshare_of = s.id and x.author_id = ${meId} and x.deleted_at is null) as shared_by_me,
       exists(select 1 from story_likes l where l.story_id = s.id and l.user_id = ${meId}) as liked,
       (select emoji from story_likes l where l.story_id = s.id and l.user_id = ${meId}) as reaction,
-      (select count(*) from story_views v where v.story_id = s.id)::int as view_count,
+      (select count(*) from story_views v where v.story_id = s.id and not v.ghost)::int as view_count,
       (select count(*) from story_likes l where l.story_id = s.id)::int as like_count
     from stories s where s.author_id = ${userId} and s.created_at > ${cut}
       ${onlyActive ? sql`and s.deleted_at is null` : sql``}
@@ -198,13 +200,13 @@ export async function deleteStory(me: PublicUser, id: string) {
 }
 
 /** Catat bahwa kamu sudah melihat story orang lain (yang masih aktif). */
-export async function markViewed(meId: string, id: string) {
-  await ensureStories();
+export async function markViewed(meId: string, id: string, ghost = false) {
+  await ensureGhost();
   await sql`
-    insert into story_views (story_id, user_id, viewed_at)
-    select ${id}, ${meId}, ${Date.now()}
+    insert into story_views (story_id, user_id, viewed_at, ghost)
+    select ${id}, ${meId}, ${Date.now()}, ${ghost}::boolean
     where exists (select 1 from stories where id = ${id} and author_id <> ${meId} and created_at > ${cutoff()} and deleted_at is null)
-    on conflict do nothing`;
+    on conflict (story_id, user_id) do update set ghost = false where story_views.ghost and not excluded.ghost`;
 }
 
 /** Pasang / ganti / lepas reaksi (emoji sama = lepas). Mengembalikan null kalau tidak boleh. */
@@ -230,12 +232,13 @@ export async function replyTarget(meId: string, id: string): Promise<string | nu
 
 /** Siapa saja yang melihat / menyukai. Hanya untuk pemilik story. */
 export async function getViewers(meId: string, id: string): Promise<StoryViewer[] | null> {
+  await ensureGhost();
   const [s] = await sql`select 1 from stories where id = ${id} and author_id = ${meId}`;
   if (!s) return null;
   const rows = await sql<Row[]>`
     select v.viewed_at, ${userCols()},
       (select emoji from story_likes l where l.story_id = v.story_id and l.user_id = v.user_id) as reaction
     from story_views v join users u on u.id = v.user_id
-    where v.story_id = ${id} order by v.viewed_at desc`;
+    where v.story_id = ${id} and not v.ghost order by v.viewed_at desc`;
   return rows.map((r) => ({ user: rowUser(r), at: Number(r.viewedAt), reaction: r.reaction ?? null }));
 }
