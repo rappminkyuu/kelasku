@@ -1,5 +1,5 @@
 'use client';
-import { Room, RoomEvent, Track, VideoPresets } from 'livekit-client';
+import { Participant, Room, RoomEvent, Track, VideoPresets } from 'livekit-client';
 import { FlipHorizontal2, Mic, MicOff, SendHorizonal, SwitchCamera, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -25,10 +25,14 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
     let closed = false;
     const r = new Room({ adaptiveStream: true, dynacast: true, videoCaptureDefaults: { facingMode: 'environment', resolution: VideoPresets.h540.resolution } });
     room.current = r;
-    const add = (track: Track) => {
+    const add = (track: Track, from?: Participant) => {
       const el = track.attach();
       if (track.kind === Track.Kind.Video) {
         el.className = 'min-h-0 min-w-0 flex-1 object-cover';
+        if (from) {
+          el.dataset.owner = from.identity; // penonton mengikuti setelan mirror penyiarnya
+          el.classList.toggle('-scale-x-100', from.attributes.mirror === '1');
+        }
         setVideos((n) => n + 1);
       }
       stage.current?.appendChild(el);
@@ -39,7 +43,11 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
     };
     // Penonton = peserta yang tidak boleh menyiarkan
     const count = () => setViewers([...r.remoteParticipants.values()].filter((p) => !p.permissions?.canPublish).length + (host ? 0 : 1));
-    r.on(RoomEvent.TrackSubscribed, (t) => add(t))
+    r.on(RoomEvent.TrackSubscribed, (t, _pub, from) => add(t, from))
+      .on(RoomEvent.ParticipantAttributesChanged, (_changed, p) => {
+        if (p.identity === r.localParticipant.identity) return;
+        stage.current?.querySelectorAll(`video[data-owner="${p.identity}"]`).forEach((el) => el.classList.toggle('-scale-x-100', p.attributes.mirror === '1'));
+      })
       .on(RoomEvent.TrackUnsubscribed, drop)
       .on(RoomEvent.LocalTrackPublished, (p) => p.track?.kind === Track.Kind.Video && add(p.track))
       .on(RoomEvent.LocalTrackUnpublished, (p) => p.track && drop(p.track))
@@ -61,6 +69,11 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
     const node = stage.current;
     return () => { closed = true; r.disconnect(); node?.replaceChildren(); setVideos(0); };
   }, [eventId, host]);
+
+  // Penyiar membagikan setelan mirror ke penonton
+  useEffect(() => {
+    if (host && !status) room.current?.localParticipant.setAttributes({ mirror: mirror ? '1' : '0' }).catch(() => setError('Setelan mirror belum sampai ke penonton'));
+  }, [host, status, mirror]);
 
   useEffect(() => {
     const load = () => fetch(`/api/live/comments?event=${eventId}`, { cache: 'no-store' })
@@ -105,7 +118,7 @@ export function LiveStage({ eventId, title, host, onClose }: { eventId: string; 
           <span className="shrink-0 text-xs text-white/70">{viewers} penonton</span>
           {host && <button onClick={toggleMic} aria-label={muted ? 'Nyalakan mikrofon' : 'Matikan mikrofon'} className={round}>{muted ? <MicOff size={18} /> : <Mic size={18} />}</button>}
           {host && <button onClick={flip} aria-label="Ganti kamera" className={round}><SwitchCamera size={18} /></button>}
-          <button onClick={() => setMirror((m) => !m)} aria-label="Mirror" aria-pressed={mirror} className={mirror ? 'grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black' : round}><FlipHorizontal2 size={18} /></button>
+          {host && <button onClick={() => setMirror((m) => !m)} aria-label="Mirror" aria-pressed={mirror} className={mirror ? 'grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black' : round}><FlipHorizontal2 size={18} /></button>}
           <button onClick={onClose} aria-label={host ? 'Akhiri siaranku' : 'Tutup'} className={round}><X size={20} /></button>
         </div>
 

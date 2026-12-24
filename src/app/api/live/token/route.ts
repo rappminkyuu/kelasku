@@ -18,6 +18,6 @@ export async function POST(req: Request) {
   const [event] = await sql`select id from live_events where ended_at is null order by started_at desc limit 1`;
   if (!event || event.id !== body?.event) return bad('Acara ini sudah selesai', 409);
   const at = new AccessToken(env.key, env.secret, { identity: `${me.id}:${randomUUID()}`, name: me.name, ttl: '4h' });
-  at.addGrant({ roomJoin: true, room: event.id, canPublish: publish, canPublishData: false, canSubscribe: true });
+  at.addGrant({ roomJoin: true, room: event.id, canPublish: publish, canPublishData: false, canSubscribe: true, canUpdateOwnMetadata: publish });
   return ok({ url: env.url, token: await at.toJwt() });
 }
