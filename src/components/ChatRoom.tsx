@@ -431,7 +431,7 @@ export function ChatRoom({
         >
           {msgs.length === 0 && (
             <p className="px-6 py-16 text-center text-sm text-white/45">
-              Belum ada pesan. Sapa {isGroup ? 'grupmu' : prefs.nick || chat.other?.name.split(' ')[0] ?? 'temanmu'} duluan 👋
+              Belum ada pesan. Sapa {isGroup ? 'grupmu' : prefs.nick || (chat.other?.name.split(' ')[0] ?? 'temanmu')} duluan 👋
             </p>
           )}
           {msgs.map((m, i) => {
