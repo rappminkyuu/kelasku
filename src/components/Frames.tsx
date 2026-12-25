@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext } from 'react';
+import { SHOP } from '@/lib/coins';
 
 const Frames = createContext<Record<string, string>>({});
 
@@ -14,6 +15,9 @@ export function useFrame(user: { name: string; avatar: string | null; secret?: b
 }
 
 export function FrameImage({ src }: { src: string }) {
+  const scale = SHOP.find((s) => s.frame === src)?.frameScale ?? 1.36;
+  const offset = `${((1 - scale) / 2) * 100}%`;
+  const size = `${scale * 100}%`;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" className="pointer-events-none absolute left-[-18%] top-[-18%] h-[136%] w-[136%] max-w-none" />;
+  return <img src={src} alt="" className="pointer-events-none absolute max-w-none" style={{ left: offset, top: offset, width: size, height: size }} />;
 }

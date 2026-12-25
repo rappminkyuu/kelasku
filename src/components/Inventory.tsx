@@ -1,5 +1,6 @@
 'use client';
-import { Ban, Package } from 'lucide-react';
+import { Ban, Package, Store } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { inventory } from '@/lib/event-db';
@@ -27,7 +28,7 @@ export function Inventory({ owned, frame, cover }: Awaited<ReturnType<typeof inv
         <div key={slot} className="mt-3">
           <p className="mb-1.5 text-sm font-bold">{label}</p>
           <div className="flex gap-2 overflow-x-auto">
-            {[null, ...owned].map((e) => {
+            {[null, ...owned.filter((o) => o[slot])].map((e) => {
               const on = (e?.id ?? null) === current;
               return (
                 <button key={e?.id ?? 'none'} onClick={() => equip(slot, e?.id ?? null)} disabled={busy} aria-pressed={on}
@@ -41,7 +42,12 @@ export function Inventory({ owned, frame, cover }: Awaited<ReturnType<typeof inv
           </div>
         </div>
       ))}
-      {open && !owned.length && <p className="mt-2 text-sm text-white/50">Belum ada hadiah. Klaim dulu di halaman Event.</p>}
+      {open && !owned.length && <p className="mt-2 text-sm text-white/50">Belum punya apa-apa. Klaim di halaman Event atau beli di Toko.</p>}
+      {open && (
+        <Link href="/toko" className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-white/10 py-2.5 text-sm font-extrabold">
+          <Store size={18} /> Toko Border
+        </Link>
+      )}
       {error && <p role="alert" className="mt-2 text-sm text-red-400">{error}</p>}
     </div>
   );

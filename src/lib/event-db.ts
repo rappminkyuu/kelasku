@@ -1,5 +1,6 @@
 import { sql } from './db';
-import { EVENTS, findEvent } from './events';
+import { findReward, SHOP, type Reward } from './coins';
+import { EVENTS } from './events';
 import { once } from './once';
 
 let ready: Promise<void> | null = null;
@@ -23,16 +24,16 @@ export function ensureEvents(): Promise<void> {
 export async function equipped(userId: string) {
   await ensureEvents();
   const [row] = await sql`select frame, cover from event_equip where user_id = ${userId}`;
-  return { frame: findEvent(row?.frame ?? '')?.frame ?? null, cover: findEvent(row?.cover ?? '')?.cover ?? null };
+  return { frame: findReward(row?.frame ?? '')?.frame ?? null, cover: findReward(row?.cover ?? '')?.cover ?? null };
 }
 
-/** Isi inventory: semua hadiah yang sudah diklaim. */
+/** Isi inventory: hadiah event yang sudah diklaim + barang yang dibeli di toko. */
 export async function inventory(userId: string) {
   await ensureEvents();
   const rows = await sql`select event_id from event_claims where user_id = ${userId}`;
   const [row] = await sql`select frame, cover from event_equip where user_id = ${userId}`;
   return {
-    owned: EVENTS.filter((e) => rows.some((r) => r.eventId === e.id)),
+    owned: ([...EVENTS, ...SHOP] as Reward[]).filter((e) => rows.some((r) => r.eventId === e.id)),
     frame: (row?.frame ?? null) as string | null,
     cover: (row?.cover ?? null) as string | null,
   };
@@ -44,7 +45,7 @@ export async function allFrames() {
   const rows = await sql`select u.name, u.avatar, q.frame from event_equip q join users u on u.id = q.user_id where q.frame is not null`;
   const out: Record<string, string> = {};
   for (const r of rows) {
-    const src = findEvent(r.frame)?.frame;
+    const src = findReward(r.frame)?.frame;
     if (src) out[r.avatar ?? `nama:${r.name}`] = src;
   }
   return out;

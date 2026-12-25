@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import { bad, needUser, ok } from '@/lib/api';
+import { awardPost } from '@/lib/coin-db';
+import { postCoins } from '@/lib/coins';
 import { sql } from '@/lib/db';
 import { ensureExtras } from '@/lib/extras';
 import { checkMedia, removeUpload } from '@/lib/files';
@@ -78,5 +80,8 @@ export async function POST(req: Request) {
     await removeUpload(media?.file);
     throw e;
   }
+  // Gagal mencatat koin tidak boleh menggagalkan postingan.
+  const coins = postCoins({ space, mediaType: media?.type, music: !!music, funny, aib });
+  await awardPost(me.id, id, coins).catch((e) => console.error('koin', e));
   return ok({ id });
 }
