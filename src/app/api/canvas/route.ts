@@ -12,6 +12,8 @@ const num = (n: unknown, max = 2000) => Math.max(-200, Math.min(max, Math.round(
 function clean(d: any) {
   if (d?.t === 'line' && Array.isArray(d.p) && d.p.length >= 2 && d.p.length <= 2000)
     return { t: 'line', c: color(d.c), w: num(d.w, 100), p: d.p.map((n: unknown) => num(n)) };
+  if (d?.t === 'fill')
+    return { t: 'fill', c: color(d.c), w: 0, x: num(d.x), y: num(d.y) };
   if (d?.t === 'text' && typeof d.s === 'string' && d.s.trim())
     return { t: 'text', c: color(d.c), w: num(d.w, 200), x: num(d.x), y: num(d.y), s: d.s.trim().slice(0, 120) };
   if (d?.t === 'img' && /^[\w-]+\.(jpe?g|png|webp|gif|avif)$/i.test(d.f))
@@ -38,6 +40,18 @@ export async function POST(req: Request) {
   await sql`insert into canvas_items (id, user_id, data, created_at)
     values (${randomUUID()}, ${me.id}, ${sql.json(data)}, ${Date.now()})`;
   return ok();
+}
+
+/** Geser atau ubah ukuran foto: { id, x, y, w, h } */
+export async function PATCH(req: Request) {
+  if (!(await needUser())) return bad('Tamu hanya bisa melihat', 403);
+  const b = await req.json().catch(() => null);
+  if (typeof b?.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(b.id)) return bad('Data tidak valid');
+  await ensureCanvas();
+  const box = { x: num(b.x), y: num(b.y), w: Math.max(40, num(b.w)), h: Math.max(40, num(b.h)) };
+  const rows = await sql`update canvas_items set data = data || ${sql.json(box)}, rev = nextval('canvas_rev')
+    where id = ${b.id} and data->>'t' = 'img' returning id`;
+  return rows.length ? ok() : bad('Foto sudah dihapus', 404);
 }
 
 /** ?all=1 (admin) membersihkan kanvas; tanpa itu membatalkan coretan terakhir milik sendiri. */
