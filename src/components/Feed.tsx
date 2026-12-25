@@ -2,7 +2,7 @@
 import { Eye, Gift } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PostView } from '@/lib/queries';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from './Avatar';
@@ -16,6 +16,23 @@ type TabKey = Tab | 'info';
 export function Feed({ me, posts, followingIds, stories, shortcuts, hasActiveEvent = false }: { me: PublicUser; posts: PostView[]; followingIds: string[]; stories?: ReactNode; shortcuts?: ReactNode; hasActiveEvent?: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('new');
+  const storiesRef = useRef<HTMLDivElement>(null);
+  const [showHeaderAvatar, setShowHeaderAvatar] = useState(!stories);
+
+  // Tampilkan foto profil di header atas hanya setelah StoryBar tergulir ke atas (agar tidak dobel).
+  useEffect(() => {
+    const el = storiesRef.current;
+    if (!stories || !el) {
+      setShowHeaderAvatar(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => setShowHeaderAvatar(!entry.isIntersecting),
+      { rootMargin: '-56px 0px 0px 0px', threshold: 0.05 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [stories]);
 
   const list = useMemo(() => {
     if (tab === 'top') {
@@ -39,9 +56,17 @@ export function Feed({ me, posts, followingIds, stories, shortcuts, hasActiveEve
     <>
       <div className="sticky top-0 z-30 bg-black/60 backdrop-blur-xl">
         <div className="flex h-14 items-center justify-between px-4">
-          <Link href="/profile" aria-label="Profil">
-            <Avatar user={me} size={32} />
-          </Link>
+          <div className="w-8">
+            <Link
+              href="/profile"
+              aria-label="Profil"
+              aria-hidden={!showHeaderAvatar}
+              tabIndex={showHeaderAvatar ? 0 : -1}
+              className={`block transition-all duration-300 ease-out ${showHeaderAvatar ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0'}`}
+            >
+              <Avatar user={me} size={32} />
+            </Link>
+          </div>
           <img src="/logo.png" alt="KelasKu" className="h-9 w-auto" />
           <Link href="/event" aria-label="Detail semua event" title="Event & Hadiah" className="relative grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white active:scale-90">
             <Gift size={21} />
@@ -50,7 +75,7 @@ export function Feed({ me, posts, followingIds, stories, shortcuts, hasActiveEve
         </div>
       </div>
 
-      {stories}
+      {stories && <div ref={storiesRef}>{stories}</div>}
 
       <div className="sticky top-14 z-20 bg-black/60 backdrop-blur-xl">
         <TabBar<TabKey>
