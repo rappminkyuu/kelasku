@@ -1,3 +1,4 @@
+import { usedReward } from '@/lib/event-db';
 import { notFound, redirect } from 'next/navigation';
 import { Header } from '@/components/Header';
 import { ProfileHeader } from '@/components/ProfileHeader';
@@ -17,7 +18,7 @@ export default async function UserPage({ params }: { params: { id: string } }) {
   return (
     <>
       <Header title={user.name} back badge={user.role === 'admin'} />
-      <ProfileHeader user={user} stats={stats} canInteract={me.role !== 'guest'} />
+      <ProfileHeader reward={await usedReward(user.id)} user={user} stats={stats} canInteract={me.role !== 'guest'} />
       <ProfileTabs user={user} posts={posts} reposts={reposts} films={films} acted={acted} own={false} />
     </>
   );

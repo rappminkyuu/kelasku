@@ -9,11 +9,10 @@ import { UserName } from './UserName';
 import { mediaUrl } from '@/lib/media';
 
 export function ProfileHeader({
-  user, stats, own = false, canInteract = true, birth,
-}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean; birth?: string }) {
+  user, stats, own = false, canInteract = true, birth, reward,
+}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean; birth?: string; reward?: { frame: string; cover: string } | null }) {
   return (
     <div className="relative border-b border-white/10">
-      {own && <ProfileMenu user={user} />}
       <div
         className="aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent"
         style={{
@@ -26,9 +25,14 @@ export function ProfileHeader({
           <img src={mediaUrl(user.cover)} alt="" className="h-full w-full object-cover" />
         )}
       </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {reward && <img src={reward.cover} alt="" className="pointer-events-none absolute inset-x-0 top-0 w-full" />}
+      {own && <ProfileMenu user={user} />}
       <div className="flex flex-col items-center px-4 pb-5 text-center">
         <div className="relative -mt-12 rounded-full border-4 border-black bg-black">
           <AvatarZoom user={user} size={96} />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {reward && <img src={reward.frame} alt="" className="pointer-events-none absolute left-1/2 top-1/2 w-[132px] max-w-none -translate-x-1/2 -translate-y-1/2" />}
           {!own && <OnlineDot userId={user.id} size={22} className="!bottom-0.5 !right-0.5 !border-[3px]" />}
         </div>
         <h2 className="mt-3 max-w-full text-xl font-extrabold leading-tight"><UserName user={user} badge={22} className="justify-center" /></h2>
