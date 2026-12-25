@@ -1,5 +1,5 @@
 'use client';
-import { Eye } from 'lucide-react';
+import { Eye, Gift } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -13,7 +13,7 @@ import { TabBar } from './TabBar';
 type Tab = 'new' | 'top' | 'following';
 type TabKey = Tab | 'info';
 
-export function Feed({ me, posts, followingIds, stories, shortcuts }: { me: PublicUser; posts: PostView[]; followingIds: string[]; stories?: ReactNode; shortcuts?: ReactNode }) {
+export function Feed({ me, posts, followingIds, stories, shortcuts, hasActiveEvent = false }: { me: PublicUser; posts: PostView[]; followingIds: string[]; stories?: ReactNode; shortcuts?: ReactNode; hasActiveEvent?: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('new');
 
@@ -43,7 +43,10 @@ export function Feed({ me, posts, followingIds, stories, shortcuts }: { me: Publ
             <Avatar user={me} size={32} />
           </Link>
           <img src="/logo.png" alt="KelasKu" className="h-9 w-auto" />
-          <span className="w-8" />
+          <Link href="/event" aria-label="Detail semua event" title="Event & Hadiah" className="relative grid h-8 w-8 place-items-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white active:scale-90">
+            <Gift size={21} />
+            {hasActiveEvent && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-black" />}
+          </Link>
         </div>
       </div>
 

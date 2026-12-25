@@ -3,15 +3,15 @@ import { Gift, ImagePlus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { confirmBox } from '@/lib/dialog';
-import type { findEvent } from '@/lib/events';
+import type { EventDef } from '@/lib/events';
 import { uploadMedia } from '@/lib/media';
 import type { Media } from '@/lib/types';
 import { MediaView } from './MediaView';
 
 type Post = { id: string; userId: string; name: string; caption: string; media: Media };
 
-export function EventGallery({ event, meId, role, claimed, posts }: {
-  event: NonNullable<ReturnType<typeof findEvent>>; meId: string; role: string; claimed: boolean; posts: Post[];
+export function EventGallery({ event, open, status, meId, role, claimed, posts }: {
+  event: EventDef; open: boolean; status: 'open' | 'upcoming' | 'ended'; meId: string; role: string; claimed: boolean; posts: Post[];
 }) {
   const router = useRouter();
   const [caption, setCaption] = useState(`${event.hashtag} `);
@@ -48,7 +48,10 @@ export function EventGallery({ event, meId, role, claimed, posts }: {
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={event.cover} alt="Hadiah dekorasi sampul" className="mt-2 w-full" />
-        <p className="text-sm text-white/60">{event.desc}</p>
+        <p className="mt-2 text-xs font-bold text-white/50">
+          Periode: {event.period} · {status === 'open' ? 'Sedang berlangsung' : status === 'upcoming' ? 'Belum dimulai' : 'Sudah selesai'}
+        </p>
+        <p className="mt-1 text-sm text-white/60">{event.desc}</p>
         {role !== 'guest' && (
           <button onClick={claim} disabled={busy || claimed || !posted} className="mt-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-extrabold disabled:opacity-40">
             <Gift size={18} /> {claimed ? 'Sudah diklaim' : posted ? 'Klaim hadiah' : 'Posting foto dulu'}
@@ -57,7 +60,7 @@ export function EventGallery({ event, meId, role, claimed, posts }: {
         {claimed && <a href="/profile" className="mt-2 block text-sm font-bold underline">Pasang dari Inventory di Profil</a>}
       </section>
 
-      {role !== 'guest' && event.open && (
+      {role !== 'guest' && open && (
         <section className="space-y-2 border-b border-white/10 p-4">
           <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-white/25 py-4 text-sm font-bold">
             <ImagePlus size={20} className="shrink-0" /> <span className="max-w-[70%] truncate">{file ? file.name : 'Pilih foto tema Natal'}</span>

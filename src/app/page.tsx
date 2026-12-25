@@ -1,8 +1,10 @@
 import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio } from 'lucide-react';
 import Link from 'next/link';
+import { EventFloatingButton } from '@/components/EventFloatingButton';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
 import { requireMe } from '@/lib/auth';
+import { activeEvents } from '@/lib/events';
 import { gradDaysLeft } from '@/lib/kelulusan';
 import { countMemories } from '@/lib/memories';
 import { listPosts } from '@/lib/queries';
@@ -31,17 +33,23 @@ export default async function Home() {
       : []),
     ...(me.role === 'admin' ? [{ href: '/admin', label: 'Admin', Icon: Shield, badge: 0 }] : []),
   ];
+  const currentEvents = activeEvents();
+  const activeEvent = currentEvents[0];
   const gradText = gradLeft === null ? 'Hitung mundur kelulusan' : gradLeft === 0 ? 'Hari ini kelulusan!' : `${gradLeft} hari lagi menuju kelulusan`;
   return (
     <>
-    <Link href="/event" aria-label="Event Natal" className="fixed bottom-[calc(env(safe-area-inset-bottom)+96px)] left-3 z-40 block w-16 drop-shadow-lg transition active:scale-90">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/event/natal/tombol.webp" alt="" className="w-full" />
-    </Link>
+    {activeEvent && (
+      <EventFloatingButton
+        href={`/event/${activeEvent.id}`}
+        label={activeEvent.title}
+        img={activeEvent.buttonImg}
+      />
+    )}
     <Feed
       me={me}
       posts={posts}
       followingIds={following}
+      hasActiveEvent={currentEvents.length > 0}
       stories={<StoryBar me={me} rings={rings} />}
       shortcuts={
         <div className="border-b border-white/10 p-3">

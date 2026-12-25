@@ -4,7 +4,7 @@ import { Header } from '@/components/Header';
 import { requireMe } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { ensureEvents } from '@/lib/event-db';
-import { findEvent } from '@/lib/events';
+import { eventStatus, findEvent, isEventOpen } from '@/lib/events';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,8 +19,15 @@ export default async function EventPage({ params }: { params: { id: string } }) 
   return (
     <main className="pb-28">
       <Header title={event.title} back />
-      <EventGallery event={event} meId={me.id} role={me.role} claimed={!!claim}
-        posts={posts.map((p) => ({ id: p.id, userId: p.userId, caption: p.caption, media: p.media, name: p.name }))} />
+      <EventGallery
+        event={event}
+        open={isEventOpen(event)}
+        status={eventStatus(event)}
+        meId={me.id}
+        role={me.role}
+        claimed={!!claim}
+        posts={posts.map((p) => ({ id: p.id, userId: p.userId, caption: p.caption, media: p.media, name: p.name }))}
+      />
     </main>
   );
 }

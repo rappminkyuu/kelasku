@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { bad, needUser, ok } from '@/lib/api';
 import { sql } from '@/lib/db';
 import { ensureEvents } from '@/lib/event-db';
-import { findEvent } from '@/lib/events';
+import { findEvent, isEventOpen } from '@/lib/events';
 import { checkMedia, removeUpload } from '@/lib/files';
 
 type Ctx = { params: { id: string } };
@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const me = await needUser();
   if (!me) return bad('Tamu hanya bisa melihat', 403);
   const event = findEvent(params.id);
-  if (!event?.open) return bad('Event sudah ditutup', 409);
+  if (!event || !isEventOpen(event)) return bad('Event sudah ditutup', 409);
   const body = await req.json().catch(() => null);
   const caption = typeof body?.caption === 'string' ? body.caption.trim().slice(0, 300) : '';
   if (!caption.toLowerCase().split(/\s+/).includes(event.hashtag)) return bad(`Tulis hashtag ${event.hashtag}`);
