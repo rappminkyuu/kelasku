@@ -1,6 +1,7 @@
 'use client';
 import { AppleEmoji } from './AppleEmoji';
-import { Ban, BookmarkPlus, Check, ImagePlus, Mic, PencilLine, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
+import { Ban, BookmarkPlus, Check, ImagePlus, Mic, PencilLine, Play, Reply, SendHorizonal, SmilePlus, Sticker, Trash2, TriangleAlert, VenetianMask, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clock, dayLabel, handleOf, lastSeenLabel, sameDay } from '@/lib/format';
@@ -62,7 +63,7 @@ const refOf = (m: Msg): ReplyRef => ({
 });
 
 /** Pesan yang dihapus untuk semua orang: isi dibuang, hanya penanda yang tersisa. */
-const blank = (m: Msg): Msg => ({ ...m, deleted: true, text: '', media: null, sticker: null, story: null, replyTo: null, preview: undefined });
+const blank = (m: Msg): Msg => ({ ...m, deleted: true, text: '', media: null, sticker: null, story: null, sharedPost: null, replyTo: null, preview: undefined });
 
 /** Pasang / ganti / lepas reaksiku secara lokal (sama aturannya dengan server: emoji sama = lepas). */
 function toggled(list: ReactionView[], emoji: string): ReactionView[] {
@@ -842,10 +843,51 @@ function BubbleBody({
       <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
         {secretTag || (showName && <span className="mb-0.5 ml-1 text-[12px] font-semibold text-white/50">{m.sender.name}</span>)}
         <div
-          className={`overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r)] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media ? 'w-[min(72vw,320px)] p-1' : 'px-3.5 py-2'} ${
+          className={`overflow-hidden whitespace-pre-wrap break-words rounded-[var(--r)] text-[15px] leading-snug ${voice ? 'w-[min(72vw,280px)] px-3 py-2' : m.media || m.sharedPost ? 'w-[min(72vw,300px)] p-1' : 'px-3.5 py-2'} ${
             mine ? 'rounded-br-[var(--tail)] bg-[var(--me)] text-black' : 'rounded-bl-[var(--tail)] bg-[var(--them)]'
           } ${m.pending ? 'opacity-60' : ''} ${m.failed ? '!bg-red-500/20 !text-white ring-1 ring-red-400/50' : ''}`}
         >
+          {m.sharedPost && (
+            <Link
+              href={m.sharedPost.media?.type === 'video' ? `/reels?v=${m.sharedPost.id}` : `/post/${m.sharedPost.id}`}
+              className={`block overflow-hidden rounded-2xl border ${mine ? 'border-black/15 bg-black/10' : 'border-white/10 bg-black/40'}`}
+            >
+              {m.sharedPost.media?.type === 'video' ? (
+                <div className="relative aspect-[9/12] max-h-64 w-full bg-black">
+                  <video
+                    src={`${mediaUrl(m.sharedPost.media.file)}#t=0.1`}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="pointer-events-none h-full w-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
+                    <span className="grid h-11 w-11 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                      <Play size={20} fill="white" className="ml-0.5" />
+                    </span>
+                  </div>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2.5 pb-2 pt-6 text-white">
+                    <p className="truncate text-[12px] font-extrabold">{m.sharedPost.authorName}</p>
+                    {m.sharedPost.text && <p className="line-clamp-1 text-[11px] text-white/80">{m.sharedPost.text}</p>}
+                  </div>
+                </div>
+              ) : m.sharedPost.media?.type === 'image' ? (
+                <div className="relative bg-black">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={mediaUrl(m.sharedPost.media.file)} alt="" loading="lazy" className="max-h-56 w-full object-cover" />
+                  <div className="bg-black/60 px-2.5 py-1.5 text-white">
+                    <p className="truncate text-[12px] font-extrabold">{m.sharedPost.authorName}</p>
+                    {m.sharedPost.text && <p className="line-clamp-1 text-[11px] text-white/80">{m.sharedPost.text}</p>}
+                  </div>
+                </div>
+              ) : (
+                <div className="px-3 py-2.5">
+                  <p className="truncate text-[12px] font-extrabold">{m.sharedPost.authorName}</p>
+                  {m.sharedPost.text && <p className="mt-0.5 line-clamp-3 text-[13px] opacity-85">{m.sharedPost.text}</p>}
+                </div>
+              )}
+            </Link>
+          )}
           {m.story?.kind === 'mention' && <StoryMentionCard story={m.story} mine={mine} />}
           {m.story && m.story.kind !== 'mention' && (
             <div className={`mb-1.5 mt-0.5 flex items-center gap-2 rounded-xl border-l-4 px-2.5 py-1.5 text-[13px] ${mine ? 'border-black/60 bg-black/10' : 'border-white/60 bg-white/10'}`}>
@@ -878,7 +920,7 @@ function BubbleBody({
               )}
             </div>
           )}
-          <div className={voice ? 'text-right' : m.media ? 'px-2.5 pb-1 pt-1.5' : ''}>
+          <div className={voice ? 'text-right' : m.media || m.sharedPost ? 'px-2.5 pb-1 pt-1.5' : ''}>
             {m.story?.kind !== 'mention' && <AppleEmoji text={m.text} />}
             <span className={`ml-2 inline-block translate-y-[3px] text-[11px] ${mine && !m.failed ? 'text-black/45' : 'text-white/40'}`} suppressHydrationWarning>
               {m.edited && 'diganti · '}{clock(m.createdAt)}

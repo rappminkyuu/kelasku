@@ -1,6 +1,6 @@
 'use client';
 import { confirmBox } from '@/lib/dialog';
-import { Check, Eye, EyeOff, Flag, Ghost, Heart, Laugh, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
+import { Eye, EyeOff, Flag, Ghost, Heart, Laugh, Lock, MessageCircle, Share, Timer, Unlock } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -16,6 +16,7 @@ import { ReactionBar } from './ReactionBar';
 import { openReply } from './ReplyDialog';
 import { RepostButton } from './RepostButton';
 import { RichText } from './RichText';
+import { ShareSheet } from './ShareSheet';
 import { ViewTrack } from './ViewTrack';
 import { UserName } from './UserName';
 
@@ -23,7 +24,7 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   const router = useRouter();
   const [liked, setLiked] = useState(post.liked);
   const [count, setCount] = useState(post.likeCount);
-  const [copied, setCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const isRandomPicture = post.space === 'random';
   const handle = isRandomPicture ? '@secret' : handleOf(post.author);
@@ -106,19 +107,6 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
   );
   const reactions = isRandomPicture && <ReactionBar postId={post.id} reactions={post.reactions} mine={post.myReaction} canReact={post.canRepost} />;
 
-  async function share() {
-    const url = `${location.origin}/post/${post.id}`;
-    try {
-      if (navigator.share) await navigator.share({ url });
-      else {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      }
-      void fetch(`/api/posts/${post.id}/share`, { method: 'POST' }).catch(() => {});
-    } catch { /* dibatalkan */ }
-  }
-
   const avatar = isRandomPicture
     ? <img src="/random-picture-avatar.webp" alt="Secret" style={{ width: detail ? 48 : 42, height: detail ? 48 : 42 }} className="shrink-0 rounded-full object-cover" />
     : <Avatar user={post.author} size={detail ? 48 : 42} />;
@@ -140,9 +128,21 @@ export function PostCard({ post, detail = false }: { post: PostView; detail?: bo
     </button>
   );
   const shareBtn = (
-    <button onClick={share} aria-label="Bagikan" className={btn}>
-      {copied ? <Check size={icon} /> : <Share size={icon} />}
-    </button>
+    <>
+      <button onClick={() => setShareOpen(true)} aria-label="Bagikan" className={btn}>
+        <Share size={icon} />
+      </button>
+      {shareOpen && (
+        <ShareSheet
+          postId={post.id}
+          shareUrl={post.media?.type === 'video' ? `/reels?v=${post.id}` : `/post/${post.id}`}
+          mediaFile={post.media?.file}
+          mediaType={post.media?.type}
+          canChat={post.canRepost}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
+    </>
   );
 
   if (detail) {

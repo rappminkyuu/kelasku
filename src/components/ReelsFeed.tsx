@@ -1,5 +1,5 @@
 'use client';
-import { Check, Heart, MessageCircle, Music2, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
+import { FastForward, Heart, MessageCircle, Music2, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trackView } from '@/lib/trackView';
@@ -11,9 +11,15 @@ import { Avatar } from './Avatar';
 import { FollowButton } from './FollowButton';
 import { ReelComments } from './ReelComments';
 import { RichText } from './RichText';
+import { ShareSheet } from './ShareSheet';
 import { UserName } from './UserName';
 
 const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}jt` : n >= 1000 ? `${(n / 1000).toFixed(1)}rb` : String(n));
+const fmtTime = (sec: number) => {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const s = Math.floor(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 const SHADOW = 'drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]';
 const NAV_GAP = 'calc(max(env(safe-area-inset-bottom), 14px) + 84px)';
 
@@ -53,27 +59,35 @@ function Act({ onClick, label, count, children }: { onClick: () => void; label: 
   );
 }
 
-function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setActive, onComments, onBlocked }: {
+function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setActive, onComments, onShare, onBlocked }: {
   post: PostView; index: number; isActive: boolean; near: boolean; muted: boolean; me: PublicUser;
-  followed: boolean; bump: number; setActive: (i: number) => void; onComments: (p: PostView) => void; onBlocked: () => void;
+  followed: boolean; bump: number; setActive: (i: number) => void; onComments: (p: PostView) => void; onShare: (p: PostView) => void; onBlocked: () => void;
 }) {
   const box = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const scrubTrack = useRef<HTMLDivElement>(null);
   const likeIcon = useRef<HTMLSpanElement>(null);
   const lastTap = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const holding2x = useRef(false);
+  const suppressClick = useRef(false);
+  const pointerStart = useRef<{ x: number; y: number; edge: boolean } | null>(null);
+  const scrubbing = useRef(false);
   const burstId = useRef(0);
 
   const [paused, setPaused] = useState(false);
+  const [speed2x, setSpeed2x] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
   const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([]);
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likeCount);
   const [reposted, setReposted] = useState(post.reposted);
   const [reposts, setReposts] = useState(post.repostCount);
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const media = post.media!;
   const music = post.music;
@@ -123,11 +137,13 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
         playMusic();
       }
     } else {
-      a?.pause();
+      if (a) { a.pause(); a.playbackRate = 1; }
       if (v) {
         v.pause();
         v.currentTime = vs;
+        v.playbackRate = 1;
       }
+      setSpeed2x(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, near]);
@@ -144,7 +160,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
     const t = setTimeout(() => trackView(post.id), 1000);
     return () => clearTimeout(t);
   }, [isActive, post.id, me.role]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(holdTimer.current); }, []);
 
   function togglePlay() {
     const el = photo ? audio.current : video.current;
@@ -159,6 +175,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
 
   // Video: ikuti potongan video, dan posisi lagu mengikuti posisi video.
   function onVideoTime() {
+    if (scrubbing.current) return;
     const v = video.current;
     if (!v || !v.duration) return;
     if (!music) return progress(v.currentTime / v.duration);
@@ -174,6 +191,7 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
 
   // Foto: ulangi potongan lagu yang dipilih.
   function onPhotoTime() {
+    if (scrubbing.current) return;
     const a = audio.current;
     if (!a || !music || !a.duration) return;
     const end = music.dur ? Math.min(music.start + music.dur, a.duration) : a.duration;
@@ -213,32 +231,129 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
     }
   }
 
-  async function share() {
-    const url = `${location.origin}/reels?v=${post.id}`;
-    try {
-      if (navigator.share) await navigator.share({ url });
-      else {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1600);
-      }
-      void fetch(`/api/posts/${post.id}/share`, { method: 'POST' }).catch(() => {});
-    } catch { /* dibatalkan */ }
+  function setRate(rate: number) {
+    if (video.current) video.current.playbackRate = rate;
+    if (audio.current) audio.current.playbackRate = rate;
   }
 
-  // Ketuk sekali = jeda/putar, ketuk dua kali = love.
+  function onOverlayPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = e.clientX - rect.left;
+    const edge = relX < rect.width * 0.28 || relX > rect.width * 0.72;
+    pointerStart.current = { x: e.clientX, y: e.clientY, edge };
+    holding2x.current = false;
+    clearTimeout(holdTimer.current);
+    if (edge) {
+      holdTimer.current = setTimeout(() => {
+        holding2x.current = true;
+        setSpeed2x(true);
+        setRate(2);
+      }, 220);
+    }
+  }
+
+  function onOverlayPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const start = pointerStart.current;
+    if (!start || holding2x.current) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) {
+      clearTimeout(holdTimer.current);
+    }
+  }
+
+  function onOverlayPointerEnd() {
+    clearTimeout(holdTimer.current);
+    if (holding2x.current) {
+      holding2x.current = false;
+      suppressClick.current = true;
+      setSpeed2x(false);
+      setRate(1);
+    }
+  }
+
+  // Kanan/kiri: tahan = 2x, tap = pause. Tengah: tap = pause, ketuk dua kali = love.
   function onTap(e: React.MouseEvent) {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    const r = box.current!.getBoundingClientRect();
+    const relX = e.clientX - r.left;
+    const edge = relX < r.width * 0.28 || relX > r.width * 0.72;
+    if (edge) {
+      clearTimeout(timer.current);
+      lastTap.current = 0;
+      togglePlay();
+      return;
+    }
     const now = Date.now();
     if (now - lastTap.current < 280) {
       clearTimeout(timer.current);
       lastTap.current = 0;
-      const r = box.current!.getBoundingClientRect();
       setBursts((b) => [...b, { id: ++burstId.current, x: e.clientX - r.left, y: e.clientY - r.top }]);
       void like(true);
     } else {
       lastTap.current = now;
       timer.current = setTimeout(togglePlay, 280);
     }
+  }
+
+  function clipLength() {
+    if (photo) {
+      const a = audio.current;
+      if (!a || !music || !a.duration) return 0;
+      const end = music.dur ? Math.min(music.start + music.dur, a.duration) : a.duration;
+      return Math.max(0, end - music.start);
+    }
+    const v = video.current;
+    if (!v || !v.duration) return 0;
+    return music ? Math.max(0, (music.ve || v.duration) - vs) : v.duration;
+  }
+
+  function seekToRatio(ratio: number) {
+    const len = clipLength();
+    if (!len) return;
+    if (photo) {
+      if (audio.current && music) audio.current.currentTime = music.start + ratio * len;
+      return;
+    }
+    if (video.current) video.current.currentTime = (music ? vs : 0) + ratio * len;
+    if (audio.current && music) audio.current.currentTime = music.start + ratio * len;
+  }
+
+  function ratioFromClientX(clientX: number) {
+    const rect = scrubTrack.current?.getBoundingClientRect();
+    if (!rect || !rect.width) return 0;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  }
+
+  function onScrubDown(e: React.PointerEvent<HTMLDivElement>) {
+    e.stopPropagation();
+    const len = clipLength();
+    if (!len) return;
+    setDuration(len);
+    scrubbing.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const ratio = ratioFromClientX(e.clientX);
+    setScrubRatio(ratio);
+    seekToRatio(ratio);
+  }
+
+  function onScrubMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!scrubbing.current) return;
+    e.stopPropagation();
+    const ratio = ratioFromClientX(e.clientX);
+    setScrubRatio(ratio);
+    seekToRatio(ratio);
+  }
+
+  function onScrubEnd(e: React.PointerEvent<HTMLDivElement>) {
+    if (!scrubbing.current) return;
+    e.stopPropagation();
+    scrubbing.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (scrubRatio !== null) seekToRatio(scrubRatio);
+    setScrubRatio(null);
   }
 
   const href = post.author.id === 'gone' ? null : `/u/${post.author.id}`;
@@ -257,6 +372,8 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
           muted={videoMuted}
           playsInline
           preload={isActive ? 'auto' : 'metadata'}
+          onLoadedMetadata={() => { const len = clipLength(); if (len) setDuration(len); }}
+          onDurationChange={() => { const len = clipLength(); if (len) setDuration(len); }}
           onTimeUpdate={onVideoTime}
           onPause={() => audio.current?.pause()}
           className="absolute inset-0 h-full w-full bg-black object-contain"
@@ -268,14 +385,32 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
           src={mediaUrl(music.audio)}
           muted={muted}
           preload={isActive ? 'auto' : 'metadata'}
+          onLoadedMetadata={() => { if (photo) { const len = clipLength(); if (len) setDuration(len); } }}
           onTimeUpdate={photo ? onPhotoTime : undefined}
           onEnded={photo ? () => { audio.current!.currentTime = music.start; playMusic(); } : undefined}
         />
       )}
 
-      <div onClick={onTap} className="absolute inset-0 z-[1]" aria-label="Ketuk untuk jeda, ketuk dua kali untuk suka" />
+      <div
+        onClick={onTap}
+        onPointerDown={onOverlayPointerDown}
+        onPointerMove={onOverlayPointerMove}
+        onPointerUp={onOverlayPointerEnd}
+        onPointerCancel={onOverlayPointerEnd}
+        onContextMenu={(e) => e.preventDefault()}
+        className="absolute inset-0 z-[1] select-none"
+        aria-label="Ketuk untuk jeda, ketuk dua kali tengah untuk suka, tahan kanan/kiri untuk 2x"
+      />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] h-[55%] bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-28 bg-gradient-to-b from-black/50 to-transparent" />
+
+      {speed2x && (
+        <div className="pointer-events-none absolute inset-x-0 top-14 z-[4] flex justify-center">
+          <span className="flex items-center gap-1.5 rounded-full bg-black/70 px-3.5 py-1 text-xs font-extrabold text-white backdrop-blur-md">
+            <FastForward size={14} fill="white" /> 2× Kecepatan
+          </span>
+        </div>
+      )}
 
       {paused && (
         <div className="pointer-events-none absolute inset-0 z-[3] grid place-items-center">
@@ -298,8 +433,8 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
               <Repeat2 size={30} strokeWidth={reposted ? 3 : 2} className={reposted ? 'text-[#4ade80]' : ''} />
             </Act>
           )}
-          <Act onClick={() => void share()} label="Bagikan" count={copied ? 'Disalin' : ''}>
-            {copied ? <Check size={28} /> : <Send size={27} />}
+          <Act onClick={() => onShare(post)} label="Bagikan">
+            <Send size={27} />
           </Act>
         </div>
       </div>
@@ -332,9 +467,43 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
         </div>
       </div>
 
-      {/* Garis progres */}
-      <div style={{ bottom: `calc(${NAV_GAP} - 8px)` }} className="pointer-events-none absolute inset-x-0 z-[4] h-[2.5px] bg-white/25">
-        <div ref={bar} className="h-full origin-left bg-white" style={{ transform: 'scaleX(0)' }} />
+      {/* Tooltip durasi saat menggeser garis progres */}
+      {scrubRatio !== null && duration > 0 && (
+        <div style={{ bottom: `calc(${NAV_GAP} + 16px)` }} className="pointer-events-none absolute inset-x-0 z-[5] flex justify-center">
+          <span className="rounded-full border border-white/15 bg-black/80 px-3.5 py-1 text-[13px] font-extrabold tabular-nums text-white shadow-lg backdrop-blur-md">
+            {fmtTime(scrubRatio * duration)} <span className="font-semibold text-white/50">/ {fmtTime(duration)}</span>
+          </span>
+        </div>
+      )}
+
+      {/* Garis progres interaktif (bisa digeser ke durasi mana saja) */}
+      <div
+        ref={scrubTrack}
+        onPointerDown={onScrubDown}
+        onPointerMove={onScrubMove}
+        onPointerUp={onScrubEnd}
+        onPointerCancel={onScrubEnd}
+        style={{ bottom: `calc(${NAV_GAP} - 14px)` }}
+        className="absolute inset-x-0 z-[5] flex h-7 cursor-pointer touch-none items-center"
+        role="slider"
+        aria-label="Geser durasi video"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round((scrubRatio ?? 0) * duration)}
+      >
+        <div className={`relative w-full bg-white/25 transition-[height] duration-150 ${scrubRatio !== null ? 'h-[5px]' : 'h-[2.5px]'}`}>
+          <div
+            ref={bar}
+            className="h-full origin-left bg-white"
+            style={scrubRatio !== null ? { transform: `scaleX(${scrubRatio})` } : { transform: 'scaleX(0)' }}
+          />
+          {scrubRatio !== null && (
+            <span
+              style={{ left: `${scrubRatio * 100}%` }}
+              className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]"
+            />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -350,6 +519,7 @@ export function ReelsFeed({ me, reels, following, startId, startCommentId }: {
   const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [sheet, setSheet] = useState<PostView | null>(() => (startCommentId && startId ? reels.find((r) => r.id === startId) ?? null : null));
+  const [sharePost, setSharePost] = useState<PostView | null>(null);
   const [highlightComment, setHighlightComment] = useState<string | undefined>(startCommentId);
   const [bumps, setBumps] = useState<Record<string, number>>({});
   const followSet = new Set(following);
@@ -415,6 +585,7 @@ export function ReelsFeed({ me, reels, following, startId, startCommentId }: {
               bump={bumps[post.id] ?? 0}
               setActive={setActive}
               onComments={setSheet}
+              onShare={setSharePost}
               onBlocked={onBlocked}
             />
           ))}
@@ -428,6 +599,18 @@ export function ReelsFeed({ me, reels, following, startId, startCommentId }: {
           highlightId={highlightComment}
           onClose={closeSheet}
           onAdded={(d = 1) => setBumps((b) => ({ ...b, [sheet.id]: (b[sheet.id] ?? 0) + d }))}
+        />
+      )}
+
+      {sharePost && (
+        <ShareSheet
+          postId={sharePost.id}
+          shareUrl={`/reels?v=${sharePost.id}`}
+          mediaFile={sharePost.media?.file}
+          mediaType={sharePost.media?.type}
+          canChat={me.role !== 'guest'}
+          meId={me.id}
+          onClose={() => setSharePost(null)}
         />
       )}
     </div>

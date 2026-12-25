@@ -7,6 +7,14 @@ import { removeUpload } from './files';
 import { GONE, rowMedia, rowUser, userCols } from './queries';
 import type { Media, PublicUser } from './types';
 import { ensureHangoutColumn } from './tongkrongan';
+import { once } from './once';
+
+let sharedReady: Promise<void> | null = null;
+export function ensureSharedPostColumn(): Promise<void> {
+  return (sharedReady ??= once('shared-post-1', async () => {
+    await sql`alter table messages add column if not exists shared_post_id text references posts(id) on delete set null`;
+  }).catch((e) => { sharedReady = null; throw e; }));
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -90,6 +98,15 @@ export interface MessageView {
     kind: 'reply' | 'mention';
     /** Pemilik story (null kalau story sudah berakhir). */
     ownerId: string | null;
+    media: { type: 'image' | 'video'; file: string } | null;
+  } | null;
+  /** Video/postingan yang dibagikan ke obrolan. */
+  sharedPost?: {
+    id: string;
+    space: 'feed' | 'random';
+    text: string;
+    authorName: string;
+    authorAvatar: string | null;
     media: { type: 'image' | 'video'; file: string } | null;
   } | null;
   /** Pesan yang dibalas (kutipan), kalau ada. */
@@ -186,6 +203,16 @@ const viewMessage = (meId: string, r: Row, joinedAt = 0, chatId = ''): MessageVi
           media: r.storyFile ? { type: r.storyType, file: r.storyFile } : null,
         }
       : null,
+    sharedPost: r.sharedPostId && r.spId && !deleted
+      ? {
+          id: r.spId,
+          space: r.spSpace === 'random' ? 'random' : 'feed',
+          text: r.spSpace === 'random' ? '' : (r.spText ?? ''),
+          authorName: r.spSpace === 'random' ? 'Secret' : (r.spAuthorName ?? GONE.name),
+          authorAvatar: r.spSpace === 'random' ? null : (r.spAuthorAvatar ?? null),
+          media: r.spFile && r.spType ? { type: r.spType, file: r.spFile } : null,
+        }
+      : null,
     text: deleted ? '' : r.text,
     media: deleted ? null : rowMedia(r),
     sticker: deleted ? null : r.sticker ?? null,
@@ -214,7 +241,7 @@ function chatInfo(chat: Row, members: PublicUser[], meId: string): ChatInfo {
 }
 
 export async function listChats(meId: string): Promise<ChatSummary[]> {
-  await ensureChatExtras();
+  await Promise.all([ensureChatExtras(), ensureSharedPostColumn()]);
   const chats = await sql<Row[]>`
     select c.id, c.kind, c.name, c.avatar, c.creator_id, c.created_at, cm.joined_at, cm.read_at
     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}`;
@@ -224,7 +251,7 @@ export async function listChats(meId: string): Promise<ChatSummary[]> {
     sql<Row[]>`select cm.chat_id, ${userCols()} from chat_members cm join users u on u.id = cm.user_id
                where cm.chat_id in ${sql(ids)} order by cm.joined_at`,
     sql<Row[]>`
-      select distinct on (m.chat_id) m.chat_id, m.text, m.system, m.sender_id, m.media_type, m.sticker, m.created_at, m.deleted_at, coalesce(m.alias, u.name) as sender_name
+      select distinct on (m.chat_id) m.chat_id, m.text, m.system, m.sender_id, m.media_type, m.sticker, m.shared_post_id, m.created_at, m.deleted_at, coalesce(m.alias, u.name) as sender_name
       from messages m
       join chat_members cm on cm.chat_id = m.chat_id and cm.user_id = ${meId} and m.created_at >= cm.joined_at
       left join users u on u.id = m.sender_id
@@ -253,7 +280,7 @@ export async function listChats(meId: string): Promise<ChatSummary[]> {
         const gone = !!last.deletedAt;
         const body = gone
           ? (last.senderId === meId ? 'Kamu menghapus pesan ini' : 'Pesan ini telah dihapus')
-          : last.text || (last.sticker ? 'Stiker' : mediaLabel(last.mediaType ? { type: last.mediaType, file: '' } : null));
+          : last.text || (last.sticker ? 'Stiker' : last.sharedPostId ? 'Membagikan kiriman' : mediaLabel(last.mediaType ? { type: last.mediaType, file: '' } : null));
         const who = last.system || gone ? '' : last.senderId === meId ? 'Kamu' : c.kind === 'group' ? String(last.senderName ?? GONE.name).split(' ')[0] : '';
         preview = who ? `${who}: ${body}` : body;
       }
@@ -284,7 +311,7 @@ export async function unreadTotal(meId: string) {
  * pesan dengan waktu sama ikut dikirim lagi (klien membuang duplikat lewat id).
  */
 export async function getChat(meId: string, chatId: string, after = 0) {
-  await Promise.all([ensureHangoutColumn(), ensureChatExtras()]);
+  await Promise.all([ensureHangoutColumn(), ensureChatExtras(), ensureSharedPostColumn()]);
   const [chat] = await sql<Row[]>`
     select c.id, c.kind, c.name, c.avatar, c.creator_id, c.hangout, cm.joined_at, cm.alias as my_alias
     from chats c join chat_members cm on cm.chat_id = c.id and cm.user_id = ${meId}
@@ -298,12 +325,15 @@ export async function getChat(meId: string, chatId: string, after = 0) {
         rm.alias as rm_alias, rm.deleted_at as rm_deleted,
         rm.text as rm_text, rm.sticker as rm_sticker, rm.media_type as rm_media, rm.sender_id as rm_sender, rm.created_at as rm_at, ru.name as rm_name,
         m.story_id, m.story_kind, st.author_id as story_owner, st.media_type as story_type, st.media_file as story_file,
+        m.shared_post_id, sp.id as sp_id, sp.space as sp_space, sp.text as sp_text, sp.media_type as sp_type, sp.media_file as sp_file, spu.name as sp_author_name, spu.avatar as sp_author_avatar,
         ${userCols()}
       from messages m
       left join users u on u.id = m.sender_id
       left join messages rm on rm.id = m.reply_to
       left join users ru on ru.id = rm.sender_id
       left join stories st on st.id = m.story_id and st.created_at > ${Date.now() - 86_400_000} and st.deleted_at is null
+      left join posts sp on sp.id = m.shared_post_id and (sp.expires_at is null or sp.expires_at > ${Date.now()})
+      left join users spu on spu.id = sp.author_id
       where m.chat_id = ${chatId} and m.created_at >= ${Math.max(after, chat.joinedAt)}
         and not exists (select 1 from message_hidden h where h.message_id = m.id and h.user_id = ${meId})
       order by m.created_at desc limit 300`,
@@ -407,10 +437,10 @@ async function pushMessage(tx: Tx, chatId: string, senderId: string, text: strin
   return { id, createdAt: now };
 }
 
-export async function sendMessage(meId: string, chatId: string, rawText: unknown, media: Media | null, sticker: string | null = null, replyToId: string | null = null, storyId: string | null = null, storyKind: 'reply' | 'mention' = 'reply', asSecret = false): Promise<MessageView | null> {
-  await ensureChatExtras();
+export async function sendMessage(meId: string, chatId: string, rawText: unknown, media: Media | null, sticker: string | null = null, replyToId: string | null = null, storyId: string | null = null, storyKind: 'reply' | 'mention' = 'reply', asSecret = false, sharedPostId: string | null = null): Promise<MessageView | null> {
+  await Promise.all([ensureChatExtras(), ensureSharedPostColumn()]);
   const text = sticker ? '' : cleanText(rawText);
-  if (!text && !media && !sticker) return null;
+  if (!text && !media && !sticker && !sharedPostId) return null;
   return sql.begin(async (tx) => {
     const [mem] = await tx<Row[]>`
       select cm.joined_at, cm.alias, c.kind from chat_members cm join chats c on c.id = cm.chat_id
@@ -433,12 +463,29 @@ export async function sendMessage(meId: string, chatId: string, rawText: unknown
         };
       }
     }
+    let sharedPost: MessageView['sharedPost'] = null;
+    if (sharedPostId) {
+      const [sp] = await tx<Row[]>`
+        select p.id, p.space, p.text, p.media_type, p.media_file, u.name as author_name, u.avatar as author_avatar
+        from posts p left join users u on u.id = p.author_id
+        where p.id = ${sharedPostId} and (p.expires_at is null or p.expires_at > ${Date.now()})`;
+      if (!sp) return null;
+      sharedPost = {
+        id: sp.id,
+        space: sp.space === 'random' ? 'random' : 'feed',
+        text: sp.space === 'random' ? '' : (sp.text ?? ''),
+        authorName: sp.space === 'random' ? 'Secret' : (sp.authorName ?? GONE.name),
+        authorAvatar: sp.space === 'random' ? null : (sp.authorAvatar ?? null),
+        media: sp.mediaFile && sp.mediaType ? { type: sp.mediaType, file: sp.mediaFile } : null,
+      };
+    }
     const m = await pushMessage(tx, chatId, meId, text, false, sticker ? null : media, sticker, replyTo?.id ?? null, alias);
     if (storyId) await tx`update messages set story_id = ${storyId}, story_kind = ${storyKind} where id = ${m.id}`;
+    if (sharedPostId) await tx`update messages set shared_post_id = ${sharedPostId} where id = ${m.id}`;
     await tx`update chat_members set read_at = ${m.createdAt}, typing_until = 0, typing_as = null where chat_id = ${chatId} and user_id = ${meId}`;
     const [u] = await tx<Row[]>`select ${userCols()} from users u where u.id = ${meId}`;
     return {
-      id: m.id, replyTo, text, media: sticker ? null : media, sticker, system: false, deleted: false, createdAt: m.createdAt, mine: true,
+      id: m.id, replyTo, sharedPost, text, media: sticker ? null : media, sticker, system: false, deleted: false, createdAt: m.createdAt, mine: true,
       sender: alias ? secretUser(chatId, meId, alias) : rowUser(u ?? {}),
     };
   });
