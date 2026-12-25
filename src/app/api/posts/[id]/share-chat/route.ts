@@ -15,12 +15,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!post) return bad('Postingan tidak ditemukan', 404);
 
   const body = await req.json().catch(() => null);
-  const rawChats = Array.isArray(body?.chatIds) ? body.chatIds.filter((x: unknown): x is string => typeof x === 'string') : [];
-  const rawUsers = Array.isArray(body?.userIds) ? body.userIds.filter((x: unknown): x is string => typeof x === 'string') : [];
+  const rawChats: string[] = Array.isArray(body?.chatIds) ? body.chatIds.filter((x: unknown): x is string => typeof x === 'string') : [];
+  const rawUsers: string[] = Array.isArray(body?.userIds) ? body.userIds.filter((x: unknown): x is string => typeof x === 'string') : [];
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 500) : '';
 
   const targets = new Set<string>(rawChats.slice(0, 20));
-  for (const uid of [...new Set(rawUsers)].slice(0, 20)) {
+  for (const uid of Array.from(new Set<string>(rawUsers)).slice(0, 20)) {
     if (uid === me.id) continue;
     const dmId = await openDm(me.id, uid);
     if (dmId) targets.add(dmId);
