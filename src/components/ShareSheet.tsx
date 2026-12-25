@@ -30,7 +30,7 @@ export function ShareSheet({
   postId: string;
   shareUrl: string;
   mediaFile?: string | null;
-  mediaType?: 'image' | 'video' | null;
+  mediaType?: 'image' | 'video' | 'audio' | null;
   canChat?: boolean;
   meId?: string;
   onClose: () => void;
