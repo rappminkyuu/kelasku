@@ -10,8 +10,8 @@ import { MediaView } from './MediaView';
 
 type Post = { id: string; userId: string; name: string; caption: string; media: Media };
 
-export function EventGallery({ event, meId, role, claim, posts }: {
-  event: NonNullable<ReturnType<typeof findEvent>>; meId: string; role: string; claim: boolean | null; posts: Post[];
+export function EventGallery({ event, meId, role, claimed, posts }: {
+  event: NonNullable<ReturnType<typeof findEvent>>; meId: string; role: string; claimed: boolean; posts: Post[];
 }) {
   const router = useRouter();
   const [caption, setCaption] = useState(`${event.hashtag} `);
@@ -36,7 +36,7 @@ export function EventGallery({ event, meId, role, claim, posts }: {
     if (res.ok) setFile(null);
     return res;
   });
-  const reward = (use: boolean) => run(() => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ use }) }));
+  const claim = () => run(() => fetch(url, { method: 'PUT' }));
 
   return (
     <>
@@ -50,10 +50,11 @@ export function EventGallery({ event, meId, role, claim, posts }: {
         <img src={event.cover} alt="Hadiah dekorasi sampul" className="mt-2 w-full" />
         <p className="text-sm text-white/60">{event.desc}</p>
         {role !== 'guest' && (
-          <button onClick={() => reward(!claim)} disabled={busy || (claim === null && !posted)} className="mt-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-extrabold disabled:opacity-40">
-            <Gift size={18} /> {claim === null ? (posted ? 'Klaim hadiah' : 'Posting foto dulu') : claim ? 'Lepas hadiah' : 'Pakai hadiah'}
+          <button onClick={claim} disabled={busy || claimed || !posted} className="mt-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-extrabold disabled:opacity-40">
+            <Gift size={18} /> {claimed ? 'Sudah diklaim' : posted ? 'Klaim hadiah' : 'Posting foto dulu'}
           </button>
         )}
+        {claimed && <a href="/profile" className="mt-2 block text-sm font-bold underline">Pasang dari Inventory di Profil</a>}
       </section>
 
       {role !== 'guest' && event.open && (

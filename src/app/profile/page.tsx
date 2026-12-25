@@ -1,4 +1,5 @@
-import { usedReward } from '@/lib/event-db';
+import { Inventory } from '@/components/Inventory';
+import { equipped, inventory } from '@/lib/event-db';
 import { UserRound } from 'lucide-react';
 import { Header } from '@/components/Header';
 import { LogoutButton } from '@/components/LogoutButton';
@@ -31,7 +32,8 @@ export default async function ProfilePage() {
   return (
     <>
       <Header title="Profil" />
-      <ProfileHeader reward={await usedReward(me.id)} user={me} stats={stats} own birth={detail.birthDate ? formatBirth(detail.birthDate) : undefined} />
+      <ProfileHeader reward={await equipped(me.id)} user={me} stats={stats} own birth={detail.birthDate ? formatBirth(detail.birthDate) : undefined} />
+      <Inventory {...await inventory(me.id)} />
       <ProfileTabs
         user={me}
         posts={posts}

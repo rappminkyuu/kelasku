@@ -1,25 +1,39 @@
 import { sql } from './db';
-import { findEvent } from './events';
+import { EVENTS, findEvent } from './events';
 import { once } from './once';
 
 let ready: Promise<void> | null = null;
 export function ensureEvents(): Promise<void> {
-  return (ready ??= once('event-1', async () => {
+  return (ready ??= once('event-2', async () => {
     await sql`create table if not exists event_posts (
       id uuid primary key, event_id text not null, user_id text not null references users(id) on delete cascade,
       caption text not null, media jsonb not null, created_at bigint not null)`;
     await sql`create table if not exists event_claims (
       event_id text not null, user_id text not null references users(id) on delete cascade,
       used boolean not null default true, primary key (event_id, user_id))`;
+    await sql`create table if not exists event_equip (
+      user_id text primary key references users(id) on delete cascade, frame text, cover text)`;
+    await sql`alter table event_equip enable row level security`;
     await sql`alter table event_posts enable row level security`;
     await sql`alter table event_claims enable row level security`;
   }).catch((e) => { ready = null; throw e; }));
 }
 
-/** Hadiah event yang sedang dipakai user (bingkai + sampul), atau null. */
-export async function usedReward(userId: string) {
+/** Border dan sampul yang sedang dipasang user. */
+export async function equipped(userId: string) {
   await ensureEvents();
-  const [row] = await sql`select event_id from event_claims where user_id = ${userId} and used limit 1`;
-  const e = row && findEvent(row.eventId);
-  return e ? { frame: e.frame, cover: e.cover } : null;
+  const [row] = await sql`select frame, cover from event_equip where user_id = ${userId}`;
+  return { frame: findEvent(row?.frame ?? '')?.frame ?? null, cover: findEvent(row?.cover ?? '')?.cover ?? null };
+}
+
+/** Isi inventory: semua hadiah yang sudah diklaim. */
+export async function inventory(userId: string) {
+  await ensureEvents();
+  const rows = await sql`select event_id from event_claims where user_id = ${userId}`;
+  const [row] = await sql`select frame, cover from event_equip where user_id = ${userId}`;
+  return {
+    owned: EVENTS.filter((e) => rows.some((r) => r.eventId === e.id)),
+    frame: (row?.frame ?? null) as string | null,
+    cover: (row?.cover ?? null) as string | null,
+  };
 }

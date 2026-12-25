@@ -25,22 +25,16 @@ export async function POST(req: Request, { params }: Ctx) {
   return ok();
 }
 
-// Klaim / pakai / lepas hadiah: { use }
-export async function PUT(req: Request, { params }: Ctx) {
+// Klaim hadiah: masuk inventory, dipasang sendiri dari Profil
+export async function PUT(_req: Request, { params }: Ctx) {
   const me = await needUser();
   if (!me) return bad('Tamu tidak bisa klaim', 403);
   const event = findEvent(params.id);
   if (!event) return bad('Event tidak ditemukan', 404);
-  const use = (await req.json().catch(() => null))?.use !== false;
   await ensureEvents();
-  const [owned] = await sql`select 1 from event_claims where event_id = ${event.id} and user_id = ${me.id}`;
-  if (!owned) {
-    const [posted] = await sql`select 1 from event_posts where event_id = ${event.id} and user_id = ${me.id} limit 1`;
-    if (!posted) return bad(`Posting dulu 1 foto dengan ${event.hashtag}`);
-  }
-  if (use) await sql`update event_claims set used = false where user_id = ${me.id}`;
-  await sql`insert into event_claims (event_id, user_id, used) values (${event.id}, ${me.id}, ${use})
-    on conflict (event_id, user_id) do update set used = ${use}`;
+  const [posted] = await sql`select 1 from event_posts where event_id = ${event.id} and user_id = ${me.id} limit 1`;
+  if (!posted) return bad(`Posting dulu 1 foto dengan ${event.hashtag}`);
+  await sql`insert into event_claims (event_id, user_id) values (${event.id}, ${me.id}) on conflict do nothing`;
   return ok();
 }
 
