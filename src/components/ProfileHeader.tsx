@@ -31,8 +31,6 @@ export function ProfileHeader({
       <div className="flex flex-col items-center px-4 pb-5 text-center">
         <div className={`relative ${reward?.cover ? '-mt-9' : '-mt-12'} rounded-full border-4 border-black bg-black`}>
           <AvatarZoom user={user} size={96} />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {reward?.frame && <img src={reward.frame} alt="" className="pointer-events-none absolute left-1/2 top-1/2 w-[132px] max-w-none -translate-x-1/2 -translate-y-1/2" />}
           {!own && <OnlineDot userId={user.id} size={22} className="!bottom-0.5 !right-0.5 !border-[3px]" />}
         </div>
         <h2 className={`${reward?.frame ? 'mt-6' : 'mt-3'} max-w-full text-xl font-extrabold leading-tight`}><UserName user={user} badge={22} className="justify-center" /></h2>

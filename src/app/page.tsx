@@ -1,4 +1,4 @@
-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio, Gift } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio } from 'lucide-react';
 import Link from 'next/link';
 import { Feed } from '@/components/Feed';
 import { StoryBar } from '@/components/StoryBar';
@@ -34,8 +34,9 @@ export default async function Home() {
   const gradText = gradLeft === null ? 'Hitung mundur kelulusan' : gradLeft === 0 ? 'Hari ini kelulusan!' : `${gradLeft} hari lagi menuju kelulusan`;
   return (
     <>
-    <Link href="/event" className="fixed bottom-[calc(env(safe-area-inset-bottom)+96px)] left-3 z-40 flex items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-extrabold shadow-lg">
-      <Gift size={18} /> Event Natal
+    <Link href="/event" aria-label="Event Natal" className="fixed bottom-[calc(env(safe-area-inset-bottom)+96px)] left-3 z-40 block w-16 drop-shadow-lg transition active:scale-90">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/event/natal/tombol.webp" alt="" className="w-full" />
     </Link>
     <Feed
       me={me}

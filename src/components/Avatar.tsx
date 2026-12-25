@@ -1,9 +1,22 @@
+'use client';
 import { UserRound, VenetianMask } from 'lucide-react';
 import { mediaUrl } from '@/lib/media';
+import { FrameImage, useFrame } from './Frames';
 
-export function Avatar({
-  user, size = 40,
-}: { user: { name: string; avatar: string | null; role?: string; secret?: boolean }; size?: number }) {
+type Props = { user: { name: string; avatar: string | null; role?: string; secret?: boolean }; size?: number };
+
+export function Avatar(props: Props) {
+  const frame = useFrame(props.user);
+  if (!frame) return <Photo {...props} />;
+  return (
+    <span className="relative inline-block shrink-0 align-top" style={{ width: props.size ?? 40, height: props.size ?? 40 }}>
+      <Photo {...props} />
+      <FrameImage src={frame} />
+    </span>
+  );
+}
+
+function Photo({ user, size = 40 }: Props) {
   const style = { width: size, height: size, fontSize: size * 0.42 };
   if (user.secret) {
     // Identitas Rahasia: topeng dengan warna tetap per nama samaran.

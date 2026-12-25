@@ -37,3 +37,15 @@ export async function inventory(userId: string) {
     cover: (row?.cover ?? null) as string | null,
   };
 }
+
+/** Semua border yang sedang dipasang, untuk ditampilkan di mana pun foto profil muncul. */
+export async function allFrames() {
+  await ensureEvents();
+  const rows = await sql`select u.name, u.avatar, q.frame from event_equip q join users u on u.id = q.user_id where q.frame is not null`;
+  const out: Record<string, string> = {};
+  for (const r of rows) {
+    const src = findEvent(r.frame)?.frame;
+    if (src) out[r.avatar ?? `nama:${r.name}`] = src;
+  }
+  return out;
+}

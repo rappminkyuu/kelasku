@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { createPortal } from 'react-dom';
 import { handleOf } from '@/lib/format';
 import { Avatar } from './Avatar';
+import { FrameImage, useFrame } from './Frames';
 import { UserName } from './UserName';
 import { mediaUrl } from '@/lib/media';
 
@@ -36,6 +37,7 @@ function Lightbox({ user, source, onClosed }: { user: U; source: RefObject<HTMLB
   const photo = useRef<HTMLDivElement>(null);
   const caption = useRef<HTMLDivElement>(null);
   const closing = useRef(false);
+  const frame = useFrame(user);
   // Komponen ini baru dipasang setelah di-tap, jadi aman memakai window di sini.
   const [S] = useState(() => Math.round(Math.min(window.innerWidth * 0.78, window.innerHeight * 0.55, 380)));
   const reduced = useRef(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -125,6 +127,7 @@ function Lightbox({ user, source, onClosed }: { user: U; source: RefObject<HTMLB
             {user.name.charAt(0).toUpperCase()}
           </div>
         )}
+        {frame && <FrameImage src={frame} />}
       </div>
 
       <div

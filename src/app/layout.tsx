@@ -11,6 +11,8 @@ import { NativeGalleryBridge } from '@/components/NativeGalleryBridge';
 import { PresencePing } from '@/components/PresencePing';
 import { PushRegistrar } from '@/components/PushRegistrar';
 import { ReplyDialog } from '@/components/ReplyDialog';
+import { FrameProvider } from '@/components/Frames';
+import { allFrames } from '@/lib/event-db';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -22,9 +24,11 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const me = await getMe();
+  const frames = me ? await allFrames().catch(() => ({})) : {};
   return (
     <html lang="id">
       <body>
+        <FrameProvider frames={frames}>
         <div className={`mx-auto min-h-dvh max-w-xl border-x border-white/10 ${me ? 'pb-32' : ''}`}>{children}</div>
         {me && <BottomNav me={me} />}
         {me && <ReplyDialog me={me} />}
@@ -35,6 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <DialogHost />
         <NoImageMenu />
         <ImageCache />
+        </FrameProvider>
       </body>
     </html>
   );
