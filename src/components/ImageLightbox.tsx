@@ -39,7 +39,7 @@ export function ImageLightbox({ file, title = 'Foto', shareUrl, canDelete = fals
   }
   return <>
     <button type="button" onClick={() => setOpen(true)} className="block h-full w-full" aria-label="Perbesar foto">
-      {/* eslint-disable-next-line @next/next/no-img-element */}<img src={src} alt={title} className="h-full w-full object-contain" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}<img src={src} alt={title} loading="lazy" className="h-full w-full object-contain" />
     </button>
     {stickerFile && <StickerMaker file={stickerFile} onDone={() => { setStickerFile(null); setNote('Stiker tersimpan'); }} onCancel={() => setStickerFile(null)} />}
     {open && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/95 p-3" role="dialog" aria-modal="true" aria-label="Pratinjau foto" onClick={() => {setOpen(false); setMenu(false);}}>

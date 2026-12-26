@@ -29,7 +29,7 @@ export default async function RandomPicturePage({ searchParams }: { searchParams
   const me = await requireMe('/random-picture');
   const inAlbum = typeof searchParams.album === 'string' && /^[\w-]+$/.test(searchParams.album) ? searchParams.album : null;
   const tab = searchParams.tab === 'album' || inAlbum ? 'album' : searchParams.tab === 'funny' ? 'funny' : searchParams.tab === 'aib' ? 'aib' : 'semua';
-  const posts = await listRandomPictures(me, tab === 'semua' ? 100 : 300);
+  const posts = await listRandomPictures(me);
 
   const tabLink = (href: string, label: string, active: boolean) => (
     <Link href={href} className={`flex-1 border-b-2 py-3 text-center text-sm font-bold ${active ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white'}`}>{label}</Link>

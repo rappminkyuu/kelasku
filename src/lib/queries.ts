@@ -227,7 +227,8 @@ export const listMemoryPosts = (me: PublicUser, memory: { mmdd: string; before: 
 
 /** Pengumuman: hanya admin yang membuatnya (halaman /pengumuman). */
 export const listAnnouncements = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'info', limit });
-export const listRandomPictures = (me: PublicUser, limit = 100) => selectPosts(me, { space: 'random', limit });
+// Semua foto yang masih tayang (tanpa batas 100), supaya tab Semua, Funny, Aib, dan Album lengkap.
+export const listRandomPictures = (me: PublicUser, limit = 100_000) => selectPosts(me, { space: 'random', limit });
 
 /** Reels = semua postingan video, plus foto yang diberi lagu, terbaru dulu. */
 export const listReels = (me: PublicUser, limit = 60) => selectPosts(me, { video: true, limit });
