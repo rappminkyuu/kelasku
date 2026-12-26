@@ -12,12 +12,16 @@ const MODES = [
   { id: 'grid', label: 'Grid', Icon: LayoutGrid },
 ] as const;
 const KEY = 'randompicture:tampilan';
+/** Jumlah foto yang ditambahkan tiap kali mendekati ujung, supaya HP tidak merender semuanya sekaligus. */
+const STEP = 24;
 
 /** Foto RANDOM PICTURE dengan tiga tampilan: daftar ke bawah, geser kanan-kiri, atau grid. */
 export function RandomGallery({ posts }: { posts: PostView[] }) {
   const [mode, setMode] = useState<Mode>('daftar');
   const [index, setIndex] = useState(0);
   const track = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(STEP);
+  const more = useRef<HTMLDivElement>(null);
   /** Foto yang harus langsung tampil begitu mode geser terpasang. */
   const target = useRef<number | null>(null);
 
@@ -36,6 +40,22 @@ export function RandomGallery({ posts }: { posts: PostView[] }) {
     // Hanya saat mode berganti; index berubah karena digeser tidak perlu menggulung ulang.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  // Daftar dan grid: tambah foto saat penanda di bawah sudah dekat layar.
+  useEffect(() => {
+    const el = more.current;
+    if (mode === 'geser' || !el) return;
+    const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) setShown((n) => n + STEP); }, { rootMargin: '800px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [mode, shown, posts.length]);
+
+  // Geser: tambah foto saat sudah dekat ujung kanan.
+  useEffect(() => {
+    if (mode === 'geser' && index >= shown - 4) setShown((n) => n + STEP);
+  }, [mode, index, shown]);
+
+  const visible = posts.slice(0, shown);
 
   function choose(next: Mode) {
     setMode(next);
@@ -68,7 +88,7 @@ export function RandomGallery({ posts }: { posts: PostView[] }) {
 
       {mode === 'grid' && (
         <div className="grid grid-cols-3 gap-0.5 p-0.5">
-          {posts.map((p, i) => p.media && (
+          {visible.map((p, i) => p.media && (
             <button key={p.id} type="button" onClick={() => openAt(i)} aria-label={`Buka foto ${i + 1}`} className="relative aspect-square overflow-hidden bg-white/5 active:opacity-70">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={mediaUrl(p.media.file)} alt="" loading="lazy" className="h-full w-full object-cover" />
@@ -97,12 +117,13 @@ export function RandomGallery({ posts }: { posts: PostView[] }) {
         onScroll={mode === 'geser' ? (e) => { const el = e.currentTarget; if (el.clientWidth) setIndex(Math.round(el.scrollLeft / el.clientWidth)); } : undefined}
         className={mode === 'geser' ? 'flex snap-x snap-mandatory items-start overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : mode === 'grid' ? 'hidden' : ''}
       >
-        {posts.map((p) => (
+        {visible.map((p) => (
           <div key={p.id} className={mode === 'geser' ? 'w-full min-w-0 shrink-0 snap-center snap-always' : ''}>
             <PostCard post={p} />
           </div>
         ))}
       </div>
+      {mode !== 'geser' && shown < posts.length && <div ref={more} className="py-6 text-center text-xs text-white/40">Memuat foto lainnya…</div>}
     </>
   );
 }
