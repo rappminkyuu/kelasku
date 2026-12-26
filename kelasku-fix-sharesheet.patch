@@ -1,0 +1,13 @@
+diff --git a/src/components/ShareSheet.tsx b/src/components/ShareSheet.tsx
+index ee4361b..6589778 100644
+--- a/src/components/ShareSheet.tsx
++++ b/src/components/ShareSheet.tsx
+@@ -30,7 +30,7 @@ export function ShareSheet({
+   postId: string;
+   shareUrl: string;
+   mediaFile?: string | null;
+-  mediaType?: 'image' | 'video' | null;
++  mediaType?: 'image' | 'video' | 'audio' | null;
+   canChat?: boolean;
+   meId?: string;
+   onClose: () => void;

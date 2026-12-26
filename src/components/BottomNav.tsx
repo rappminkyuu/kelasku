@@ -24,6 +24,9 @@ export function BottomNav({ me }: { me: PublicUser }) {
     return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', load); };
   }, [me.role, path]);
 
+  // room game punya menu sendiri
+  if (path.startsWith('/werewolf/')) return null;
+
   const items = [
     { href: '/', label: 'Beranda', Icon: Home, active: path === '/' || path.startsWith('/post/'), bordered: false },
     { href: '/reels', label: 'Reels', Icon: Clapperboard, active: path.startsWith('/reels'), bordered: false },

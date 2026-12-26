@@ -1,0 +1,329 @@
+From b23c4a8b19f5bfeae6d7f3f10adc64f5b0d53a3b Mon Sep 17 00:00:00 2001
+From: rappminkyuu <srirahayua265@gmail.com>
+Date: Thu, 24 Dec 2026 18:36:10 +0000
+Subject: [PATCH] feat: event live feed
+
+---
+ README.md                      |   2 +
+ src/app/api/live/[id]/route.ts |  17 ++++
+ src/app/api/live/route.ts      |  51 ++++++++++++
+ src/app/live/page.tsx          |  15 ++++
+ src/app/page.tsx               |   3 +-
+ src/components/LiveFeed.tsx    | 145 +++++++++++++++++++++++++++++++++
+ src/lib/live.ts                |  17 ++++
+ 7 files changed, 249 insertions(+), 1 deletion(-)
+ create mode 100644 src/app/api/live/[id]/route.ts
+ create mode 100644 src/app/api/live/route.ts
+ create mode 100644 src/app/live/page.tsx
+ create mode 100644 src/components/LiveFeed.tsx
+ create mode 100644 src/lib/live.ts
+
+diff --git a/README.md b/README.md
+index 94dff3e..a2af7ee 100644
+--- a/README.md
++++ b/README.md
+@@ -36,6 +36,8 @@ Pertama kali jalan (setelah database dan R2 diatur, lihat bagian Data), dibuat s
+ 
+ **Balas & reaksi**: di chat pribadi dan grup, geser pesan ke kanan untuk membalas (atau tahan lama lalu pilih Balas; di komputer klik kanan atau tombol di samping pesan). Pesan yang dibalas tampil sebagai kutipan, ketuk kutipan untuk melompat ke pesan aslinya. Tahan lama pada pesan juga membuka reaksi emoji (6 cepat + daftar lain) dan Salin. Satu orang satu reaksi per pesan; ketuk emoji yang sama untuk melepasnya. Pemilik pesan dapat notifikasi saat ada reaksi. Jalankan ulang `supabase/schema.sql` (kolom `reply_to` dan tabel `message_reactions`). Pesan diperbarui lewat polling tiap 2,5 detik dan badge belum-dibaca muncul di navbar. Tamu tidak bisa follow atau chat.
+ 
++- **Event Live** (`/live`, pintasan Live di Beranda): admin memulai dan mengakhiri siaran acara; siswa dan admin mengirim teks, foto, atau video selama acara berlangsung; tamu hanya melihat. Feed diperbarui tiap 4 detik dan acara lama tetap bisa dibuka. Tabel dibuat otomatis.
++
+ ## Data dan penyimpanan
+ 
+ - **Database**: Supabase (Postgres). Jalankan `supabase/schema.sql` di SQL Editor (aman dijalankan ulang untuk menambah tabel/kolom baru; update ini menambah kolom `avatar` di tabel `chats` dan `channels`, jadi wajib dijalankan ulang; tabel/kolom story dan stiker juga ditambah lewat file ini), lalu isi `DATABASE_URL` dengan connection string **Transaction pooler** (port 6543).
+diff --git a/src/app/api/live/[id]/route.ts b/src/app/api/live/[id]/route.ts
+new file mode 100644
+index 0000000..ecc447d
+--- /dev/null
++++ b/src/app/api/live/[id]/route.ts
+@@ -0,0 +1,17 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { removeUpload } from '@/lib/files';
++import { ensureLive } from '@/lib/live';
++
++// Hapus dokumentasi: pengirim atau admin
++export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
++  const me = await needUser();
++  if (!me) return bad('Belum login', 401);
++  if (!/^[0-9a-f-]{36}$/i.test(params.id)) return bad('Tidak ditemukan', 404);
++  await ensureLive();
++  const [row] = await sql`delete from live_posts where id = ${params.id}
++    and (user_id = ${me.id} or ${me.role === 'admin'}) returning media`;
++  if (!row) return bad('Tidak ditemukan atau bukan milikmu', 404);
++  await removeUpload(row.media?.file);
++  return ok();
++}
+diff --git a/src/app/api/live/route.ts b/src/app/api/live/route.ts
+new file mode 100644
+index 0000000..c52a1d7
+--- /dev/null
++++ b/src/app/api/live/route.ts
+@@ -0,0 +1,51 @@
++import { randomUUID } from 'crypto';
++import { bad, getMeOrNull, needAdmin, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { checkMedia } from '@/lib/files';
++import { ensureLive } from '@/lib/live';
++
++export const dynamic = 'force-dynamic';
++
++// GET ?event=<id> : daftar acara + dokumentasi acara terpilih (default: yang terbaru)
++export async function GET(req: Request) {
++  if (!(await getMeOrNull())) return bad('Login dulu', 401);
++  await ensureLive();
++  const events = await sql`select id, title, started_at, ended_at from live_events order by started_at desc limit 30`;
++  const wanted = new URL(req.url).searchParams.get('event');
++  const event = events.find((e) => e.id === wanted) ?? events[0] ?? null;
++  const posts = event
++    ? await sql`select p.id, p.user_id, p.text, p.media, p.created_at, u.name
++        from live_posts p join users u on u.id = p.user_id
++        where p.event_id = ${event.id} order by p.created_at desc limit 500`
++    : [];
++  return ok({ events, event, posts });
++}
++
++// Kirim dokumentasi: { text, media } ke acara yang sedang berlangsung
++export async function POST(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu hanya bisa melihat', 403);
++  const body = await req.json().catch(() => null);
++  const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 500) : '';
++  let media;
++  try { media = await checkMedia(body?.media); } catch (e) { return bad((e as Error).message); }
++  if (!text && !media) return bad('Isi teks atau pilih foto/video');
++  await ensureLive();
++  const [event] = await sql`select id from live_events where ended_at is null order by started_at desc limit 1`;
++  if (!event || event.id !== body?.event) return bad('Acara ini sudah selesai', 409);
++  await sql`insert into live_posts (id, event_id, user_id, text, media, created_at)
++    values (${randomUUID()}, ${event.id}, ${me.id}, ${text}, ${media ? sql.json({ ...media }) : null}, ${Date.now()})`;
++  return ok();
++}
++
++// Admin: { title } memulai acara baru, { end: true } mengakhiri acara
++export async function PUT(req: Request) {
++  if (!(await needAdmin())) return bad('Khusus admin', 403);
++  const body = await req.json().catch(() => null);
++  const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 80) : '';
++  if (!body?.end && !title) return bad('Isi nama acara');
++  await ensureLive();
++  await sql`update live_events set ended_at = ${Date.now()} where ended_at is null`;
++  if (!body.end) await sql`insert into live_events (id, title, started_at) values (${randomUUID()}, ${title}, ${Date.now()})`;
++  return ok();
++}
+diff --git a/src/app/live/page.tsx b/src/app/live/page.tsx
+new file mode 100644
+index 0000000..00cb83d
+--- /dev/null
++++ b/src/app/live/page.tsx
+@@ -0,0 +1,15 @@
++import { Header } from '@/components/Header';
++import { LiveFeed } from '@/components/LiveFeed';
++import { requireMe } from '@/lib/auth';
++
++export const dynamic = 'force-dynamic';
++
++export default async function LivePage() {
++  const me = await requireMe('/live');
++  return (
++    <main>
++      <Header title="Event Live" back />
++      <LiveFeed meId={me.id} canPost={me.role !== 'guest'} isAdmin={me.role === 'admin'} />
++    </main>
++  );
++}
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index 1dd9c81..2553da9 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -1,4 +1,4 @@
+-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints } from 'lucide-react';
++import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio } from 'lucide-react';
+ import Link from 'next/link';
+ import { Feed } from '@/components/Feed';
+ import { StoryBar } from '@/components/StoryBar';
+@@ -14,6 +14,7 @@ export default async function Home() {
+   const [posts, following, rings, memories, gradLeft] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id), countMemories().catch(() => 0), gradDaysLeft().catch(() => null)]);
+   const shortcuts = [
+     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', Icon: CalendarCheck, badge: 0 }] : []),
++    { href: '/live', label: 'Live', Icon: Radio, badge: 0 },
+     { href: '/kenangan', label: 'Kenangan', Icon: History, badge: memories },
+     { href: '/pertemanan', label: 'Jaringan', Icon: Waypoints, badge: 0 },
+     { href: '/wrapped', label: 'Wrapped', Icon: Sparkles, badge: 0 },
+diff --git a/src/components/LiveFeed.tsx b/src/components/LiveFeed.tsx
+new file mode 100644
+index 0000000..6fa306a
+--- /dev/null
++++ b/src/components/LiveFeed.tsx
+@@ -0,0 +1,145 @@
++'use client';
++import { ImagePlus, SendHorizonal, Trash2, X } from 'lucide-react';
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { confirmBox } from '@/lib/dialog';
++import { uploadMedia } from '@/lib/media';
++import type { Media } from '@/lib/types';
++import { MediaView } from './MediaView';
++
++type LiveEvent = { id: string; title: string; started_at: string; ended_at: string | null };
++type Post = { id: string; user_id: string; name: string; text: string; media: Media | null; created_at: string };
++type Data = { events: LiveEvent[]; event: LiveEvent | null; posts: Post[] };
++
++const time = (t: string) => new Date(Number(t)).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
++const date = (t: string) => new Date(Number(t)).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
++const json = (method: string, body: object) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
++
++export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: boolean; isAdmin: boolean }) {
++  const [data, setData] = useState<Data | null>(null);
++  const [picked, setPicked] = useState<string | null>(null); // null = ikuti acara terbaru
++  const [text, setText] = useState('');
++  const [title, setTitle] = useState('');
++  const [file, setFile] = useState<File | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [error, setError] = useState('');
++  const input = useRef<HTMLInputElement>(null);
++  const latest = useRef(0);
++
++  const load = useCallback(async () => {
++    const n = ++latest.current;
++    try {
++      const res = await fetch(`/api/live${picked ? `?event=${picked}` : ''}`, { cache: 'no-store' });
++      const next = res.ok ? await res.json() : null;
++      if (next && n === latest.current) setData(next); // abaikan jawaban yang terlambat
++    } catch { /* offline: coba lagi */ }
++  }, [picked]);
++
++  useEffect(() => {
++    load();
++    const t = setInterval(() => { if (!document.hidden) load(); }, 4000);
++    return () => clearInterval(t);
++  }, [load]);
++
++  async function call(url: string, init: RequestInit) {
++    const res = await fetch(url, init);
++    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Gagal, coba lagi');
++    await load();
++  }
++  async function run(action: () => Promise<void>) {
++    setBusy(true); setError('');
++    try { await action(); } catch (e) { setError((e as Error).message); }
++    setBusy(false);
++  }
++
++  const event = data?.event ?? null;
++  const live = !!event && !event.ended_at;
++
++  const send = () => run(async () => {
++    setProgress(0);
++    const media = file ? { ...(await uploadMedia(file, setProgress)) } : null;
++    await call('/api/live', json('POST', { event: event!.id, text, media }));
++    setText(''); setFile(null);
++  });
++  const start = () => run(async () => {
++    await call('/api/live', json('PUT', { title }));
++    setTitle(''); setPicked(null);
++  });
++  async function end() {
++    if (await confirmBox('Akhiri siaran acara ini?')) run(() => call('/api/live', json('PUT', { end: true })));
++  }
++  async function remove(id: string) {
++    if (await confirmBox('Hapus dokumentasi ini?')) run(() => call(`/api/live/${id}`, { method: 'DELETE' }));
++  }
++
++  if (!data) return <p className="p-8 text-center text-sm text-white/50">Memuat…</p>;
++
++  return (
++    <div className="pb-24">
++      {data.events.length > 1 && (
++        <select aria-label="Pilih acara" value={event?.id} onChange={(e) => setPicked(e.target.value === data.events[0].id ? null : e.target.value)} className="mx-4 mt-3 w-[calc(100%-2rem)] rounded-xl border border-white/10 bg-black px-3 py-2 text-sm">
++          {data.events.map((e) => <option key={e.id} value={e.id}>{e.title} ({date(e.started_at)})</option>)}
++        </select>
++      )}
++
++      {event && (
++        <div className="border-b border-white/10 px-4 py-4">
++          <p className={`flex items-center gap-2 text-sm font-bold ${live ? 'text-red-400' : 'text-white/50'}`}>
++            {live && <span className="h-2.5 w-2.5 rounded-full bg-red-500 motion-safe:animate-pulse" />}
++            {live ? `Sedang berlangsung sejak ${time(event.started_at)}` : `Selesai, ${date(event.started_at)}`}
++          </p>
++          <div className="mt-1 flex items-start justify-between gap-3">
++            <h2 className="min-w-0 break-words text-2xl font-extrabold">{event.title}</h2>
++            {isAdmin && live && <button onClick={end} disabled={busy} className="shrink-0 rounded-full border border-white/20 px-3 py-1.5 text-sm font-bold">Akhiri</button>}
++          </div>
++        </div>
++      )}
++
++      {isAdmin && !live && (
++        <div className="flex gap-2 border-b border-white/10 p-4">
++          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Nama acara, mis. Class Meeting" className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2" />
++          <button onClick={start} disabled={busy || !title.trim()} className="shrink-0 rounded-xl bg-white px-4 text-sm font-extrabold text-black disabled:opacity-40">Mulai siaran</button>
++        </div>
++      )}
++
++      {canPost && live && (
++        <div className="border-b border-white/10 p-4">
++          <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={500} rows={2} placeholder="Lagi ada apa di acara?" className="w-full resize-none rounded-xl border border-white/10 bg-white/5 px-3 py-2" />
++          <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
++          <div className="mt-2 flex items-center gap-2">
++            <button onClick={() => input.current?.click()} disabled={busy} className="flex min-w-0 items-center gap-2 rounded-full border border-white/15 px-3 py-2 text-sm font-bold">
++              <ImagePlus size={18} className="shrink-0" /> <span className="truncate">{file ? file.name : 'Foto/video'}</span>
++            </button>
++            {file && !busy && <button onClick={() => setFile(null)} aria-label="Batalkan file"><X size={18} /></button>}
++            <button onClick={send} disabled={busy || (!text.trim() && !file)} className="ml-auto flex shrink-0 items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-extrabold text-black disabled:opacity-40">
++              <SendHorizonal size={16} /> {busy ? (file ? `${Math.round(progress * 100)}%` : 'Mengirim') : 'Kirim'}
++            </button>
++          </div>
++        </div>
++      )}
++
++      {error && <p role="alert" className="px-4 pt-3 text-sm text-red-400">{error}</p>}
++
++      {!data.posts.length ? (
++        <p className="p-8 text-center text-sm text-white/50">
++          {!event ? 'Belum ada acara. Admin bisa memulai siaran.' : live ? 'Belum ada dokumentasi. Jadi yang pertama mengirim.' : 'Tidak ada dokumentasi di acara ini.'}
++        </p>
++      ) : (
++        <ol className="ml-6 mt-4 border-l border-white/15">
++          {data.posts.map((p) => (
++            <li key={p.id} className="relative pb-6 pl-5 pr-4">
++              <span className="absolute -left-[5px] top-1.5 h-[9px] w-[9px] rounded-full bg-white" />
++              <div className="flex items-center gap-2 text-sm">
++                <time className="font-extrabold tabular-nums">{time(p.created_at)}</time>
++                <span className="min-w-0 flex-1 truncate text-white/60">{p.name}</span>
++                {(isAdmin || p.user_id === meId) && canPost && <button onClick={() => remove(p.id)} aria-label="Hapus" className="p-1 text-white/40"><Trash2 size={16} /></button>}
++              </div>
++              {p.text && <p className="mt-1 whitespace-pre-wrap break-words">{p.text}</p>}
++              {p.media && <MediaView media={p.media} className="mt-2 rounded-2xl" />}
++            </li>
++          ))}
++        </ol>
++      )}
++    </div>
++  );
++}
+diff --git a/src/lib/live.ts b/src/lib/live.ts
+new file mode 100644
+index 0000000..b8ec182
+--- /dev/null
++++ b/src/lib/live.ts
+@@ -0,0 +1,17 @@
++import { sql } from './db';
++import { once } from './once';
++
++let ready: Promise<void> | null = null;
++export function ensureLive(): Promise<void> {
++  return (ready ??= once('live-1', async () => {
++    await sql`create table if not exists live_events (
++      id uuid primary key, title text not null, started_at bigint not null, ended_at bigint)`;
++    await sql`create table if not exists live_posts (
++      id uuid primary key, event_id uuid not null references live_events(id) on delete cascade,
++      user_id text not null references users(id) on delete cascade,
++      text text not null default '', media jsonb, created_at bigint not null)`;
++    await sql`create index if not exists live_posts_event on live_posts (event_id, created_at)`;
++    await sql`alter table live_events enable row level security`;
++    await sql`alter table live_posts enable row level security`;
++  }).catch((e) => { ready = null; throw e; }));
++}
+-- 
+2.43.0
+

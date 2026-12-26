@@ -1,0 +1,24 @@
+/* Kartu role: flip saat pembagian, sobek saat mati */
+.ww-card { aspect-ratio: 2 / 3; width: 100%; border-radius: 16px; background-size: cover; background-position: center; border: 1px solid rgba(255,255,255,.18); box-shadow: 0 14px 40px rgba(0,0,0,.6); }
+.ww-flip { perspective: 900px; }
+.ww-flip > div { position: relative; aspect-ratio: 2 / 3; transform-style: preserve-3d; animation: ww-flip 1.1s .7s cubic-bezier(.4,.2,.2,1) both; }
+.ww-flip .face { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.ww-flip .back { display: grid; place-items: center; font-size: 64px; border-radius: 16px; border: 1px solid rgba(255,255,255,.2); background: repeating-linear-gradient(45deg, #111 0 10px, #1b1b1d 10px 20px); }
+.ww-flip .front { transform: rotateY(180deg); }
+@keyframes ww-flip { to { transform: rotateY(180deg); } }
+
+.ww-torn { position: relative; aspect-ratio: 2 / 3; width: 100%; filter: grayscale(.8); }
+.ww-torn i { position: absolute; inset: 0; border-radius: 16px; background-size: cover; background-position: center; }
+.ww-torn i.l { clip-path: polygon(0 0, 55% 0, 45% 18%, 58% 37%, 43% 55%, 56% 74%, 46% 100%, 0 100%); transform: translate(-4%, 1%) rotate(-5deg); }
+.ww-torn i.r { clip-path: polygon(55% 0, 100% 0, 100% 100%, 46% 100%, 56% 74%, 43% 55%, 58% 37%, 45% 18%); transform: translate(4%, 2%) rotate(6deg); }
+.ww-torn.anim i.l { animation: ww-tear-l .8s .3s cubic-bezier(.3,1.4,.5,1) both; }
+.ww-torn.anim i.r { animation: ww-tear-r .8s .3s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes ww-tear-l { from { transform: none; } }
+@keyframes ww-tear-r { from { transform: none; } }
+
+.ww-night::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: -1; background: radial-gradient(700px 500px at 80% 0%, rgba(90,110,200,.22), transparent 65%), rgba(10,14,40,.35); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ww-flip > div { animation-duration: .01s; animation-delay: 0s; }
+  .ww-torn.anim i { animation: none !important; }
+}

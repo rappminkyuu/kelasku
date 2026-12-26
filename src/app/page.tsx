@@ -1,4 +1,4 @@
-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio, Store } from 'lucide-react';
+import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio, Store, Moon } from 'lucide-react';
 import Link from 'next/link';
 import { EventFloatingButton } from '@/components/EventFloatingButton';
 import { Feed } from '@/components/Feed';
@@ -17,6 +17,7 @@ export default async function Home() {
   const shortcuts = [
     ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', Icon: CalendarCheck, badge: 0 }] : []),
     ...(me.role !== 'guest' ? [{ href: '/toko', label: 'Toko', Icon: Store, badge: 0 }] : []),
+    ...(me.role !== 'guest' ? [{ href: '/werewolf', label: 'Werewolf', Icon: Moon, badge: 0 }] : []),
     { href: '/live', label: 'Live', Icon: Radio, badge: 0 },
     { href: '/kenangan', label: 'Kenangan', Icon: History, badge: memories },
     { href: '/pertemanan', label: 'Jaringan', Icon: Waypoints, badge: 0 },

@@ -1,0 +1,323 @@
+From 74a3f54e01cc400fa1c0aa9a044522a9f9ecb6cf Mon Sep 17 00:00:00 2001
+From: rappminkyuu <srirahayua265@gmail.com>
+Date: Fri, 25 Dec 2026 05:07:04 +0000
+Subject: [PATCH] feat: inventory border dan sampul, rapikan header profil
+
+---
+ src/app/api/event/[id]/route.ts  | 16 ++++-------
+ src/app/api/inventory/route.ts   | 22 +++++++++++++++
+ src/app/event/[id]/page.tsx      |  4 +--
+ src/app/profile/page.tsx         |  6 ++--
+ src/app/u/[id]/page.tsx          |  4 +--
+ src/components/EventGallery.tsx  | 11 ++++----
+ src/components/Inventory.tsx     | 48 ++++++++++++++++++++++++++++++++
+ src/components/ProfileHeader.tsx | 14 +++++-----
+ src/lib/event-db.ts              | 28 ++++++++++++++-----
+ 9 files changed, 117 insertions(+), 36 deletions(-)
+ create mode 100644 src/app/api/inventory/route.ts
+ create mode 100644 src/components/Inventory.tsx
+
+diff --git a/src/app/api/event/[id]/route.ts b/src/app/api/event/[id]/route.ts
+index cd94877..6057575 100644
+--- a/src/app/api/event/[id]/route.ts
++++ b/src/app/api/event/[id]/route.ts
+@@ -25,22 +25,16 @@ export async function POST(req: Request, { params }: Ctx) {
+   return ok();
+ }
+ 
+-// Klaim / pakai / lepas hadiah: { use }
+-export async function PUT(req: Request, { params }: Ctx) {
++// Klaim hadiah: masuk inventory, dipasang sendiri dari Profil
++export async function PUT(_req: Request, { params }: Ctx) {
+   const me = await needUser();
+   if (!me) return bad('Tamu tidak bisa klaim', 403);
+   const event = findEvent(params.id);
+   if (!event) return bad('Event tidak ditemukan', 404);
+-  const use = (await req.json().catch(() => null))?.use !== false;
+   await ensureEvents();
+-  const [owned] = await sql`select 1 from event_claims where event_id = ${event.id} and user_id = ${me.id}`;
+-  if (!owned) {
+-    const [posted] = await sql`select 1 from event_posts where event_id = ${event.id} and user_id = ${me.id} limit 1`;
+-    if (!posted) return bad(`Posting dulu 1 foto dengan ${event.hashtag}`);
+-  }
+-  if (use) await sql`update event_claims set used = false where user_id = ${me.id}`;
+-  await sql`insert into event_claims (event_id, user_id, used) values (${event.id}, ${me.id}, ${use})
+-    on conflict (event_id, user_id) do update set used = ${use}`;
++  const [posted] = await sql`select 1 from event_posts where event_id = ${event.id} and user_id = ${me.id} limit 1`;
++  if (!posted) return bad(`Posting dulu 1 foto dengan ${event.hashtag}`);
++  await sql`insert into event_claims (event_id, user_id) values (${event.id}, ${me.id}) on conflict do nothing`;
+   return ok();
+ }
+ 
+diff --git a/src/app/api/inventory/route.ts b/src/app/api/inventory/route.ts
+new file mode 100644
+index 0000000..1540f19
+--- /dev/null
++++ b/src/app/api/inventory/route.ts
+@@ -0,0 +1,22 @@
++import { bad, needUser, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureEvents } from '@/lib/event-db';
++
++// Pasang atau lepas: { slot: 'frame' | 'cover', event: id | null }
++export async function PUT(req: Request) {
++  const me = await needUser();
++  if (!me) return bad('Tamu tidak punya inventory', 403);
++  const body = await req.json().catch(() => null);
++  const slot = body?.slot;
++  const event = typeof body?.event === 'string' ? body.event : null;
++  if (slot !== 'frame' && slot !== 'cover') return bad('Data tidak valid');
++  await ensureEvents();
++  if (event) {
++    const [owned] = await sql`select 1 from event_claims where event_id = ${event} and user_id = ${me.id}`;
++    if (!owned) return bad('Hadiah ini belum diklaim', 403);
++  }
++  await sql`insert into event_equip (user_id) values (${me.id}) on conflict (user_id) do nothing`;
++  if (slot === 'frame') await sql`update event_equip set frame = ${event} where user_id = ${me.id}`;
++  else await sql`update event_equip set cover = ${event} where user_id = ${me.id}`;
++  return ok();
++}
+diff --git a/src/app/event/[id]/page.tsx b/src/app/event/[id]/page.tsx
+index c9fb583..0e2968b 100644
+--- a/src/app/event/[id]/page.tsx
++++ b/src/app/event/[id]/page.tsx
+@@ -15,11 +15,11 @@ export default async function EventPage({ params }: { params: { id: string } })
+   await ensureEvents();
+   const posts = await sql`select p.id, p.user_id, p.caption, p.media, u.name from event_posts p
+     join users u on u.id = p.user_id where p.event_id = ${event.id} order by p.created_at desc limit 300`;
+-  const [claim] = await sql`select used from event_claims where event_id = ${event.id} and user_id = ${me.id}`;
++  const [claim] = await sql`select 1 from event_claims where event_id = ${event.id} and user_id = ${me.id}`;
+   return (
+     <main className="pb-28">
+       <Header title={event.title} back />
+-      <EventGallery event={event} meId={me.id} role={me.role} claim={claim ? claim.used : null}
++      <EventGallery event={event} meId={me.id} role={me.role} claimed={!!claim}
+         posts={posts.map((p) => ({ id: p.id, userId: p.userId, caption: p.caption, media: p.media, name: p.name }))} />
+     </main>
+   );
+diff --git a/src/app/profile/page.tsx b/src/app/profile/page.tsx
+index c0d8d9a..95c3d5c 100644
+--- a/src/app/profile/page.tsx
++++ b/src/app/profile/page.tsx
+@@ -1,4 +1,5 @@
+-import { usedReward } from '@/lib/event-db';
++import { Inventory } from '@/components/Inventory';
++import { equipped, inventory } from '@/lib/event-db';
+ import { UserRound } from 'lucide-react';
+ import { Header } from '@/components/Header';
+ import { LogoutButton } from '@/components/LogoutButton';
+@@ -31,7 +32,8 @@ export default async function ProfilePage() {
+   return (
+     <>
+       <Header title="Profil" />
+-      <ProfileHeader reward={await usedReward(me.id)} user={me} stats={stats} own birth={detail.birthDate ? formatBirth(detail.birthDate) : undefined} />
++      <ProfileHeader reward={await equipped(me.id)} user={me} stats={stats} own birth={detail.birthDate ? formatBirth(detail.birthDate) : undefined} />
++      <Inventory {...await inventory(me.id)} />
+       <ProfileTabs
+         user={me}
+         posts={posts}
+diff --git a/src/app/u/[id]/page.tsx b/src/app/u/[id]/page.tsx
+index a7c3df4..71852c7 100644
+--- a/src/app/u/[id]/page.tsx
++++ b/src/app/u/[id]/page.tsx
+@@ -1,4 +1,4 @@
+-import { usedReward } from '@/lib/event-db';
++import { equipped } from '@/lib/event-db';
+ import { notFound, redirect } from 'next/navigation';
+ import { Header } from '@/components/Header';
+ import { ProfileHeader } from '@/components/ProfileHeader';
+@@ -18,7 +18,7 @@ export default async function UserPage({ params }: { params: { id: string } }) {
+   return (
+     <>
+       <Header title={user.name} back badge={user.role === 'admin'} />
+-      <ProfileHeader reward={await usedReward(user.id)} user={user} stats={stats} canInteract={me.role !== 'guest'} />
++      <ProfileHeader reward={await equipped(user.id)} user={user} stats={stats} canInteract={me.role !== 'guest'} />
+       <ProfileTabs user={user} posts={posts} reposts={reposts} films={films} acted={acted} own={false} />
+     </>
+   );
+diff --git a/src/components/EventGallery.tsx b/src/components/EventGallery.tsx
+index c698c76..d040b7b 100644
+--- a/src/components/EventGallery.tsx
++++ b/src/components/EventGallery.tsx
+@@ -10,8 +10,8 @@ import { MediaView } from './MediaView';
+ 
+ type Post = { id: string; userId: string; name: string; caption: string; media: Media };
+ 
+-export function EventGallery({ event, meId, role, claim, posts }: {
+-  event: NonNullable<ReturnType<typeof findEvent>>; meId: string; role: string; claim: boolean | null; posts: Post[];
++export function EventGallery({ event, meId, role, claimed, posts }: {
++  event: NonNullable<ReturnType<typeof findEvent>>; meId: string; role: string; claimed: boolean; posts: Post[];
+ }) {
+   const router = useRouter();
+   const [caption, setCaption] = useState(`${event.hashtag} `);
+@@ -36,7 +36,7 @@ export function EventGallery({ event, meId, role, claim, posts }: {
+     if (res.ok) setFile(null);
+     return res;
+   });
+-  const reward = (use: boolean) => run(() => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ use }) }));
++  const claim = () => run(() => fetch(url, { method: 'PUT' }));
+ 
+   return (
+     <>
+@@ -50,10 +50,11 @@ export function EventGallery({ event, meId, role, claim, posts }: {
+         <img src={event.cover} alt="Hadiah dekorasi sampul" className="mt-2 w-full" />
+         <p className="text-sm text-white/60">{event.desc}</p>
+         {role !== 'guest' && (
+-          <button onClick={() => reward(!claim)} disabled={busy || (claim === null && !posted)} className="mt-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-extrabold disabled:opacity-40">
+-            <Gift size={18} /> {claim === null ? (posted ? 'Klaim hadiah' : 'Posting foto dulu') : claim ? 'Lepas hadiah' : 'Pakai hadiah'}
++          <button onClick={claim} disabled={busy || claimed || !posted} className="mt-3 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-extrabold disabled:opacity-40">
++            <Gift size={18} /> {claimed ? 'Sudah diklaim' : posted ? 'Klaim hadiah' : 'Posting foto dulu'}
+           </button>
+         )}
++        {claimed && <a href="/profile" className="mt-2 block text-sm font-bold underline">Pasang dari Inventory di Profil</a>}
+       </section>
+ 
+       {role !== 'guest' && event.open && (
+diff --git a/src/components/Inventory.tsx b/src/components/Inventory.tsx
+new file mode 100644
+index 0000000..e5e1afc
+--- /dev/null
++++ b/src/components/Inventory.tsx
+@@ -0,0 +1,48 @@
++'use client';
++import { Ban, Package } from 'lucide-react';
++import { useRouter } from 'next/navigation';
++import { useState } from 'react';
++import type { inventory } from '@/lib/event-db';
++
++export function Inventory({ owned, frame, cover }: Awaited<ReturnType<typeof inventory>>) {
++  const router = useRouter();
++  const [open, setOpen] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++
++  async function equip(slot: 'frame' | 'cover', event: string | null) {
++    setBusy(true); setError('');
++    const res = await fetch('/api/inventory', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slot, event }) }).catch(() => null);
++    if (res?.ok) router.refresh();
++    else setError('Gagal memasang, coba lagi');
++    setBusy(false);
++  }
++
++  return (
++    <div className="border-b border-white/10 p-3">
++      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 py-2.5 text-sm font-extrabold">
++        <Package size={18} /> Inventory border & sampul
++      </button>
++      {open && ([['frame', 'Border foto profil', frame], ['cover', 'Dekorasi sampul', cover]] as const).map(([slot, label, current]) => (
++        <div key={slot} className="mt-3">
++          <p className="mb-1.5 text-sm font-bold">{label}</p>
++          <div className="flex gap-2 overflow-x-auto">
++            {[null, ...owned].map((e) => {
++              const on = (e?.id ?? null) === current;
++              return (
++                <button key={e?.id ?? 'none'} onClick={() => equip(slot, e?.id ?? null)} disabled={busy} aria-pressed={on}
++                  className={`grid h-24 w-28 shrink-0 place-items-center rounded-xl border-2 p-1 text-[11px] font-bold ${on ? 'border-white bg-white/10' : 'border-white/10'}`}>
++                  {/* eslint-disable-next-line @next/next/no-img-element */}
++                  {e ? <img src={e[slot]} alt="" className="max-h-16 max-w-full" /> : <Ban size={24} className="text-white/40" />}
++                  <span>{e?.title ?? 'Tanpa'}</span>
++                </button>
++              );
++            })}
++          </div>
++        </div>
++      ))}
++      {open && !owned.length && <p className="mt-2 text-sm text-white/50">Belum ada hadiah. Klaim dulu di halaman Event.</p>}
++      {error && <p role="alert" className="mt-2 text-sm text-red-400">{error}</p>}
++    </div>
++  );
++}
+diff --git a/src/components/ProfileHeader.tsx b/src/components/ProfileHeader.tsx
+index c7f9ae5..cf1da6f 100644
+--- a/src/components/ProfileHeader.tsx
++++ b/src/components/ProfileHeader.tsx
+@@ -10,11 +10,11 @@ import { mediaUrl } from '@/lib/media';
+ 
+ export function ProfileHeader({
+   user, stats, own = false, canInteract = true, birth, reward,
+-}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean; birth?: string; reward?: { frame: string; cover: string } | null }) {
++}: { user: PublicUser; stats: ProfileStats; own?: boolean; canInteract?: boolean; birth?: string; reward?: { frame: string | null; cover: string | null } }) {
+   return (
+     <div className="relative border-b border-white/10">
+       <div
+-        className="aspect-[3/1] w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent"
++        className={`${reward?.cover ? 'aspect-[2/1]' : 'aspect-[3/1]'} w-full overflow-hidden bg-gradient-to-br from-white/20 via-white/5 to-transparent`}
+         style={{
+           maskImage: 'linear-gradient(to bottom, #000 35%, transparent 100%)',
+           WebkitMaskImage: 'linear-gradient(to bottom, #000 35%, transparent 100%)',
+@@ -26,16 +26,16 @@ export function ProfileHeader({
+         )}
+       </div>
+       {/* eslint-disable-next-line @next/next/no-img-element */}
+-      {reward && <img src={reward.cover} alt="" className="pointer-events-none absolute inset-x-0 top-0 w-full" />}
+-      {own && <ProfileMenu user={user} />}
++      {reward?.cover && <img src={reward.cover} alt="" className="pointer-events-none absolute inset-x-0 top-0 w-full" />}
++      {own && <div className={reward?.cover ? 'absolute inset-x-0 top-[min(25vw,144px)]' : 'contents'}><ProfileMenu user={user} /></div>}
+       <div className="flex flex-col items-center px-4 pb-5 text-center">
+-        <div className="relative -mt-12 rounded-full border-4 border-black bg-black">
++        <div className={`relative ${reward?.cover ? '-mt-9' : '-mt-12'} rounded-full border-4 border-black bg-black`}>
+           <AvatarZoom user={user} size={96} />
+           {/* eslint-disable-next-line @next/next/no-img-element */}
+-          {reward && <img src={reward.frame} alt="" className="pointer-events-none absolute left-1/2 top-1/2 w-[132px] max-w-none -translate-x-1/2 -translate-y-1/2" />}
++          {reward?.frame && <img src={reward.frame} alt="" className="pointer-events-none absolute left-1/2 top-1/2 w-[132px] max-w-none -translate-x-1/2 -translate-y-1/2" />}
+           {!own && <OnlineDot userId={user.id} size={22} className="!bottom-0.5 !right-0.5 !border-[3px]" />}
+         </div>
+-        <h2 className="mt-3 max-w-full text-xl font-extrabold leading-tight"><UserName user={user} badge={22} className="justify-center" /></h2>
++        <h2 className={`${reward?.frame ? 'mt-6' : 'mt-3'} max-w-full text-xl font-extrabold leading-tight`}><UserName user={user} badge={22} className="justify-center" /></h2>
+         <p className="text-[15px] text-white/50">{handleOf(user)}</p>
+         {!own && <PresenceText userId={user.id} className="mt-0.5 text-[13px]" />}
+         {birth && <p className="mt-1 text-sm text-white/50">Lahir {birth}</p>}
+diff --git a/src/lib/event-db.ts b/src/lib/event-db.ts
+index d80869f..ecc67b1 100644
+--- a/src/lib/event-db.ts
++++ b/src/lib/event-db.ts
+@@ -1,25 +1,39 @@
+ import { sql } from './db';
+-import { findEvent } from './events';
++import { EVENTS, findEvent } from './events';
+ import { once } from './once';
+ 
+ let ready: Promise<void> | null = null;
+ export function ensureEvents(): Promise<void> {
+-  return (ready ??= once('event-1', async () => {
++  return (ready ??= once('event-2', async () => {
+     await sql`create table if not exists event_posts (
+       id uuid primary key, event_id text not null, user_id text not null references users(id) on delete cascade,
+       caption text not null, media jsonb not null, created_at bigint not null)`;
+     await sql`create table if not exists event_claims (
+       event_id text not null, user_id text not null references users(id) on delete cascade,
+       used boolean not null default true, primary key (event_id, user_id))`;
++    await sql`create table if not exists event_equip (
++      user_id text primary key references users(id) on delete cascade, frame text, cover text)`;
++    await sql`alter table event_equip enable row level security`;
+     await sql`alter table event_posts enable row level security`;
+     await sql`alter table event_claims enable row level security`;
+   }).catch((e) => { ready = null; throw e; }));
+ }
+ 
+-/** Hadiah event yang sedang dipakai user (bingkai + sampul), atau null. */
+-export async function usedReward(userId: string) {
++/** Border dan sampul yang sedang dipasang user. */
++export async function equipped(userId: string) {
+   await ensureEvents();
+-  const [row] = await sql`select event_id from event_claims where user_id = ${userId} and used limit 1`;
+-  const e = row && findEvent(row.eventId);
+-  return e ? { frame: e.frame, cover: e.cover } : null;
++  const [row] = await sql`select frame, cover from event_equip where user_id = ${userId}`;
++  return { frame: findEvent(row?.frame ?? '')?.frame ?? null, cover: findEvent(row?.cover ?? '')?.cover ?? null };
++}
++
++/** Isi inventory: semua hadiah yang sudah diklaim. */
++export async function inventory(userId: string) {
++  await ensureEvents();
++  const rows = await sql`select event_id from event_claims where user_id = ${userId}`;
++  const [row] = await sql`select frame, cover from event_equip where user_id = ${userId}`;
++  return {
++    owned: EVENTS.filter((e) => rows.some((r) => r.eventId === e.id)),
++    frame: (row?.frame ?? null) as string | null,
++    cover: (row?.cover ?? null) as string | null,
++  };
+ }
+-- 
+2.43.0
+

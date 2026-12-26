@@ -38,6 +38,12 @@ Pertama kali jalan (setelah database dan R2 diatur, lihat bagian Data), dibuat s
 
 - **Event Live** (`/live`, pintasan Live di Beranda): admin memulai dan mengakhiri siaran acara; siswa dan admin mengirim teks, foto, atau video selama acara berlangsung; tamu hanya melihat. Feed diperbarui tiap 4 detik dan acara lama tetap bisa dibuka. Tabel dibuat otomatis. **Live kamera** (tombol Mulai live kamera dan Tonton live, dengan komentar) memakai LiveKit: isi `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` di Vercel. Video live tidak direkam.
 
+## Werewolf (`/werewolf`)
+
+Game Werewolf di dalam KelasKu (pintasan Werewolf di Beranda). Siswa dan admin saja, 6-15 pemain, 31 role. Chat game terpisah dari Pesan sehari-hari (chat Desa, Serigala, Hipnotis, Pasangan, Arwah, dan pesan pribadi dari game). Room publik atau privat, undang lewat kode atau link `/werewolf/<KODE>`, ada peringkat, riwayat, dan replay. Host bisa memasang lagu room dari daftar lagu admin.
+
+Memakai database Supabase yang sama; tabel `ww_*` dibuat otomatis saat pertama dibuka. Tidak perlu server atau deploy terpisah: waktu fase dimajukan saat pemain memuat data (tiap 1,5 detik), jadi kalau semua pemain menutup web, game berhenti sementara dan dibubarkan setelah 3 menit.
+
 ## Data dan penyimpanan
 
 - **Database**: Supabase (Postgres). Jalankan `supabase/schema.sql` di SQL Editor (aman dijalankan ulang untuk menambah tabel/kolom baru; update ini menambah kolom `avatar` di tabel `chats` dan `channels`, jadi wajib dijalankan ulang; tabel/kolom story dan stiker juga ditambah lewat file ini), lalu isi `DATABASE_URL` dengan connection string **Transaction pooler** (port 6543).

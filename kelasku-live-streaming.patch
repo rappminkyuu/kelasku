@@ -1,0 +1,698 @@
+From 0075595385d4c4e2fed5d0596652171437299c2c Mon Sep 17 00:00:00 2001
+From: rappminkyuu <srirahayua265@gmail.com>
+Date: Thu, 24 Dec 2026 18:50:25 +0000
+Subject: [PATCH] feat: live streaming kamera + komentar
+
+---
+ .github/workflows/apk.yml          |   2 +
+ README.md                          |   2 +-
+ package-lock.json                  | 225 +++++++++++++++++++++++++++++
+ package.json                       |   2 +
+ src/app/api/live/comments/route.ts |  30 ++++
+ src/app/api/live/route.ts          |   4 +-
+ src/app/api/live/token/route.ts    |  23 +++
+ src/components/LiveFeed.tsx        |  12 +-
+ src/components/LiveStage.tsx       | 124 ++++++++++++++++
+ src/lib/live.ts                    |   7 +-
+ src/lib/livekit.ts                 |  12 ++
+ 11 files changed, 439 insertions(+), 4 deletions(-)
+ create mode 100644 src/app/api/live/comments/route.ts
+ create mode 100644 src/app/api/live/token/route.ts
+ create mode 100644 src/components/LiveStage.tsx
+ create mode 100644 src/lib/livekit.ts
+
+diff --git a/.github/workflows/apk.yml b/.github/workflows/apk.yml
+index d7ea00b..8dc9e0e 100644
+--- a/.github/workflows/apk.yml
++++ b/.github/workflows/apk.yml
+@@ -28,6 +28,8 @@ jobs:
+           # Pesan suara: izin mikrofon untuk WebView (getUserMedia)
+           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+           grep -q RECORD_AUDIO android/app/src/main/AndroidManifest.xml
++          # Live kamera: izin kamera
++          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+           mkdir -p android/app/src/main/res/drawable
+           cp res/ic_stat_kelasku.xml android/app/src/main/res/drawable/
+       - name: Build APK
+diff --git a/README.md b/README.md
+index a2af7ee..c5ba965 100644
+--- a/README.md
++++ b/README.md
+@@ -36,7 +36,7 @@ Pertama kali jalan (setelah database dan R2 diatur, lihat bagian Data), dibuat s
+ 
+ **Balas & reaksi**: di chat pribadi dan grup, geser pesan ke kanan untuk membalas (atau tahan lama lalu pilih Balas; di komputer klik kanan atau tombol di samping pesan). Pesan yang dibalas tampil sebagai kutipan, ketuk kutipan untuk melompat ke pesan aslinya. Tahan lama pada pesan juga membuka reaksi emoji (6 cepat + daftar lain) dan Salin. Satu orang satu reaksi per pesan; ketuk emoji yang sama untuk melepasnya. Pemilik pesan dapat notifikasi saat ada reaksi. Jalankan ulang `supabase/schema.sql` (kolom `reply_to` dan tabel `message_reactions`). Pesan diperbarui lewat polling tiap 2,5 detik dan badge belum-dibaca muncul di navbar. Tamu tidak bisa follow atau chat.
+ 
+-- **Event Live** (`/live`, pintasan Live di Beranda): admin memulai dan mengakhiri siaran acara; siswa dan admin mengirim teks, foto, atau video selama acara berlangsung; tamu hanya melihat. Feed diperbarui tiap 4 detik dan acara lama tetap bisa dibuka. Tabel dibuat otomatis.
++- **Event Live** (`/live`, pintasan Live di Beranda): admin memulai dan mengakhiri siaran acara; siswa dan admin mengirim teks, foto, atau video selama acara berlangsung; tamu hanya melihat. Feed diperbarui tiap 4 detik dan acara lama tetap bisa dibuka. Tabel dibuat otomatis. **Live kamera** (tombol Mulai live kamera dan Tonton live, dengan komentar) memakai LiveKit: isi `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` di Vercel. Video live tidak direkam.
+ 
+ ## Data dan penyimpanan
+ 
+diff --git a/package-lock.json b/package-lock.json
+index 91a075f..4da7154 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -13,6 +13,8 @@
+         "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+         "@fontsource/bebas-neue": "^5.3.1",
+         "firebase-admin": "^12.7.0",
++        "livekit-client": "2.20",
++        "livekit-server-sdk": "2.15",
+         "lucide-react": "^0.451.0",
+         "next": "14.2.15",
+         "postgres": "^4.3.0",
+@@ -368,6 +370,12 @@
+         "node": ">=18.0.0"
+       }
+     },
++    "node_modules/@bufbuild/protobuf": {
++      "version": "1.10.1",
++      "resolved": "https://registry.npmjs.org/@bufbuild/protobuf/-/protobuf-1.10.1.tgz",
++      "integrity": "sha512-wJ8ReQbHxsAfXhrf9ixl0aYbZorRuOWpBNzm8pL8ftmSxQx/wnJD5Eg861NwJU/czy2VXFIebCeZnZrI9rktIQ==",
++      "license": "(Apache-2.0 AND BSD-3-Clause)"
++    },
+     "node_modules/@fastify/busboy": {
+       "version": "3.2.7",
+       "resolved": "https://registry.npmjs.org/@fastify/busboy/-/busboy-3.2.7.tgz",
+@@ -656,6 +664,21 @@
+         "url": "https://opencollective.com/js-sdsl"
+       }
+     },
++    "node_modules/@livekit/mutex": {
++      "version": "1.1.1",
++      "resolved": "https://registry.npmjs.org/@livekit/mutex/-/mutex-1.1.1.tgz",
++      "integrity": "sha512-EsshAucklmpuUAfkABPxJNhzj9v2sG7JuzFDL4ML1oJQSV14sqrpTYnsaOudMAw9yOaW53NU3QQTlUQoRs4czw==",
++      "license": "Apache-2.0"
++    },
++    "node_modules/@livekit/protocol": {
++      "version": "1.46.6",
++      "resolved": "https://registry.npmjs.org/@livekit/protocol/-/protocol-1.46.6.tgz",
++      "integrity": "sha512-upzlHP1vi/kZ/QqALZTFskQ0ifqc2f15RKucHYOsIHJsaXvEYanG75mAb7o+Yomfs4XhQ4BaRsdY+TFHXpaqrg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@bufbuild/protobuf": "^1.10.0"
++      }
++    },
+     "node_modules/@next/env": {
+       "version": "14.2.15",
+       "resolved": "https://registry.npmjs.org/@next/env/-/env-14.2.15.tgz",
+@@ -1047,6 +1070,13 @@
+       "license": "MIT",
+       "optional": true
+     },
++    "node_modules/@types/dom-mediacapture-record": {
++      "version": "1.0.22",
++      "resolved": "https://registry.npmjs.org/@types/dom-mediacapture-record/-/dom-mediacapture-record-1.0.22.tgz",
++      "integrity": "sha512-mUMZLK3NvwRLcAAT9qmcK+9p7tpU2FHdDsntR3YI4+GY88XrgG4XiE7u1Q2LAN2/FZOz/tdMDC3GQCR4T8nFuw==",
++      "license": "MIT",
++      "peer": true
++    },
+     "node_modules/@types/jsonwebtoken": {
+       "version": "9.0.10",
+       "resolved": "https://registry.npmjs.org/@types/jsonwebtoken/-/jsonwebtoken-9.0.10.tgz",
+@@ -1422,6 +1452,18 @@
+         "node": ">= 0.4"
+       }
+     },
++    "node_modules/camelcase": {
++      "version": "8.0.0",
++      "resolved": "https://registry.npmjs.org/camelcase/-/camelcase-8.0.0.tgz",
++      "integrity": "sha512-8WB3Jcas3swSvjIeA2yvCJ+Miyz5l1ZmB6HFb9R1317dt9LCQoswg/BGrmAmkWVEszSrrg4RwmO46qIm2OEnSA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=16"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/camelcase-css": {
+       "version": "2.0.1",
+       "resolved": "https://registry.npmjs.org/camelcase-css/-/camelcase-css-2.0.1.tgz",
+@@ -1432,6 +1474,24 @@
+         "node": ">= 6"
+       }
+     },
++    "node_modules/camelcase-keys": {
++      "version": "9.1.3",
++      "resolved": "https://registry.npmjs.org/camelcase-keys/-/camelcase-keys-9.1.3.tgz",
++      "integrity": "sha512-Rircqi9ch8AnZscQcsA1C47NFdaO3wukpmIRzYcDOrmvgt78hM/sj5pZhZNec2NM12uk5vTwRHZ4anGcrC4ZTg==",
++      "license": "MIT",
++      "dependencies": {
++        "camelcase": "^8.0.0",
++        "map-obj": "5.0.0",
++        "quick-lru": "^6.1.1",
++        "type-fest": "^4.3.2"
++      },
++      "engines": {
++        "node": ">=16"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/caniuse-lite": {
+       "version": "1.0.30001834",
+       "resolved": "https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001834.tgz",
+@@ -1732,6 +1792,15 @@
+         "node": ">=6"
+       }
+     },
++    "node_modules/events": {
++      "version": "3.3.0",
++      "resolved": "https://registry.npmjs.org/events/-/events-3.3.0.tgz",
++      "integrity": "sha512-mQw+2fkQbALzQ7V0MY0IqdnXNOeTtP4r0lN9z7AAawCXgqea7bDii20AYrIBrFd/Hx0M2Ocz6S111CaFkUcb0Q==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=0.8.x"
++      }
++    },
+     "node_modules/extend": {
+       "version": "3.0.2",
+       "resolved": "https://registry.npmjs.org/extend/-/extend-3.0.2.tgz",
+@@ -2498,6 +2567,66 @@
+       "dev": true,
+       "license": "MIT"
+     },
++    "node_modules/livekit-client": {
++      "version": "2.20.2",
++      "resolved": "https://registry.npmjs.org/livekit-client/-/livekit-client-2.20.2.tgz",
++      "integrity": "sha512-rGV0Y+HgqI4yROq/4Get7wZ62DbYI55GumrI7FHJsUNFzPCl6xSqYBVlkVaCEvyOk14PdANLK/EHgMPJbvD68w==",
++      "deprecated": "Chrome 160 and later can break media subscription in this version. Upgrade to 2.22.3 or later (latest is recommended).",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@livekit/mutex": "1.1.1",
++        "@livekit/protocol": "1.46.6",
++        "events": "^3.3.0",
++        "jose": "^6.1.0",
++        "loglevel": "^1.9.2",
++        "sdp-transform": "^2.15.0",
++        "tslib": "2.8.1",
++        "typed-emitter": "^2.1.0",
++        "webrtc-adapter": "9.0.6"
++      },
++      "peerDependencies": {
++        "@types/dom-mediacapture-record": "^1"
++      }
++    },
++    "node_modules/livekit-client/node_modules/jose": {
++      "version": "6.3.1",
++      "resolved": "https://registry.npmjs.org/jose/-/jose-6.3.1.tgz",
++      "integrity": "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==",
++      "license": "MIT",
++      "funding": {
++        "url": "https://github.com/sponsors/panva"
++      }
++    },
++    "node_modules/livekit-client/node_modules/tslib": {
++      "version": "2.8.1",
++      "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
++      "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
++      "license": "0BSD"
++    },
++    "node_modules/livekit-server-sdk": {
++      "version": "2.15.5",
++      "resolved": "https://registry.npmjs.org/livekit-server-sdk/-/livekit-server-sdk-2.15.5.tgz",
++      "integrity": "sha512-Uzs4tVebvY4/+pO9pG1nMMVRDZPnOJolZIOWIiSEnUXFBywq+eNWHrR8mplKL8Qn13mSTQLjKVXfGCGTAMQeYg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@bufbuild/protobuf": "^1.10.1",
++        "@livekit/protocol": "^1.46.6",
++        "camelcase-keys": "^9.0.0",
++        "jose": "^5.1.2"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/livekit-server-sdk/node_modules/jose": {
++      "version": "5.10.0",
++      "resolved": "https://registry.npmjs.org/jose/-/jose-5.10.0.tgz",
++      "integrity": "sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg==",
++      "license": "MIT",
++      "funding": {
++        "url": "https://github.com/sponsors/panva"
++      }
++    },
+     "node_modules/lodash.camelcase": {
+       "version": "4.3.0",
+       "resolved": "https://registry.npmjs.org/lodash.camelcase/-/lodash.camelcase-4.3.0.tgz",
+@@ -2553,6 +2682,19 @@
+       "integrity": "sha512-Sb487aTOCr9drQVL8pIxOzVhafOjZN9UU54hiN8PU3uAiSV7lx1yYNpbNmex2PK6dSJoNTSJUUswT651yww3Mg==",
+       "license": "MIT"
+     },
++    "node_modules/loglevel": {
++      "version": "1.9.2",
++      "resolved": "https://registry.npmjs.org/loglevel/-/loglevel-1.9.2.tgz",
++      "integrity": "sha512-HgMmCqIJSAKqo68l0rS2AanEWfkxaZ5wNiEFb5ggm08lDs9Xl2KxBlX3PTcaD2chBM1gXAYf491/M2Rv8Jwayg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 0.6.0"
++      },
++      "funding": {
++        "type": "tidelift",
++        "url": "https://tidelift.com/funding/github/npm/loglevel"
++      }
++    },
+     "node_modules/long": {
+       "version": "5.3.2",
+       "resolved": "https://registry.npmjs.org/long/-/long-5.3.2.tgz",
+@@ -2603,6 +2745,18 @@
+         "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0-rc"
+       }
+     },
++    "node_modules/map-obj": {
++      "version": "5.0.0",
++      "resolved": "https://registry.npmjs.org/map-obj/-/map-obj-5.0.0.tgz",
++      "integrity": "sha512-2L3MIgJynYrZ3TYMriLDLWocz15okFakV6J12HXvMXDHui2x/zgChzg1u9mFFGbbGWE+GsLpQByt4POb9Or+uA==",
++      "license": "MIT",
++      "engines": {
++        "node": "^12.20.0 || ^14.13.1 || >=16.0.0"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/math-intrinsics": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz",
+@@ -3169,6 +3323,18 @@
+       ],
+       "license": "MIT"
+     },
++    "node_modules/quick-lru": {
++      "version": "6.1.2",
++      "resolved": "https://registry.npmjs.org/quick-lru/-/quick-lru-6.1.2.tgz",
++      "integrity": "sha512-AAFUA5O1d83pIHEhJwWCq/RQcRukCkn/NSm2QsTEMle5f2hP0ChI2+3Xb051PZCkLryI/Ir1MVKviT2FIloaTQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=12"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
+     "node_modules/react": {
+       "version": "18.3.1",
+       "resolved": "https://registry.npmjs.org/react/-/react-18.3.1.tgz",
+@@ -3321,6 +3487,16 @@
+         "queue-microtask": "^1.2.2"
+       }
+     },
++    "node_modules/rxjs": {
++      "version": "7.8.2",
++      "resolved": "https://registry.npmjs.org/rxjs/-/rxjs-7.8.2.tgz",
++      "integrity": "sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==",
++      "license": "Apache-2.0",
++      "optional": true,
++      "dependencies": {
++        "tslib": "^2.1.0"
++      }
++    },
+     "node_modules/safe-buffer": {
+       "version": "5.2.1",
+       "resolved": "https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz",
+@@ -3350,6 +3526,21 @@
+         "loose-envify": "^1.1.0"
+       }
+     },
++    "node_modules/sdp": {
++      "version": "3.2.3",
++      "resolved": "https://registry.npmjs.org/sdp/-/sdp-3.2.3.tgz",
++      "integrity": "sha512-UYuY3JFaVa7Zc+rxxi8iblwD7mdloGxCzMEQIJPcCLiHKjjqMqLsruMkI+emgnYARkfHk4o7seEETABc4bwokg==",
++      "license": "MIT"
++    },
++    "node_modules/sdp-transform": {
++      "version": "2.15.0",
++      "resolved": "https://registry.npmjs.org/sdp-transform/-/sdp-transform-2.15.0.tgz",
++      "integrity": "sha512-KrOH82c/W+GYQ0LHqtr3caRpM3ITglq3ljGUIb8LTki7ByacJZ9z+piSGiwZDsRyhQbYBOBJgr2k6X4BZXi3Kw==",
++      "license": "MIT",
++      "bin": {
++        "sdp-verify": "checker.js"
++      }
++    },
+     "node_modules/semver": {
+       "version": "7.8.6",
+       "resolved": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+@@ -3717,6 +3908,27 @@
+       "integrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
+       "license": "0BSD"
+     },
++    "node_modules/type-fest": {
++      "version": "4.41.0",
++      "resolved": "https://registry.npmjs.org/type-fest/-/type-fest-4.41.0.tgz",
++      "integrity": "sha512-TeTSQ6H5YHvpqVwBRcnLDCBnDOHWYu7IvGbHT6N8AOymcr9PJGjc1GTtiWZTYg0NCgYwvnYWEkVChQAr9bjfwA==",
++      "license": "(MIT OR CC0-1.0)",
++      "engines": {
++        "node": ">=16"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
++    "node_modules/typed-emitter": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/typed-emitter/-/typed-emitter-2.1.0.tgz",
++      "integrity": "sha512-g/KzbYKbH5C2vPkaXGu8DJlHrGKHLsM25Zg9WuC9pMGfuvT+X25tZQWo5fK1BjBm8+UrVE9LDCvaY0CQk+fXDA==",
++      "license": "MIT",
++      "optionalDependencies": {
++        "rxjs": "*"
++      }
++    },
+     "node_modules/typescript": {
+       "version": "5.9.3",
+       "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+@@ -3796,6 +4008,19 @@
+       "license": "BSD-2-Clause",
+       "optional": true
+     },
++    "node_modules/webrtc-adapter": {
++      "version": "9.0.6",
++      "resolved": "https://registry.npmjs.org/webrtc-adapter/-/webrtc-adapter-9.0.6.tgz",
++      "integrity": "sha512-CHbl2ZQbxx164IgWRgzJno4hWtM4tFbRam1QfI3Yxhs3w/DvqluVxVWeXs3oL5/fbGkSNLKo0Ty5MgUWceNhog==",
++      "license": "BSD-3-Clause",
++      "dependencies": {
++        "sdp": "^3.2.0"
++      },
++      "engines": {
++        "node": ">=6.0.0",
++        "npm": ">=3.10.0"
++      }
++    },
+     "node_modules/websocket-driver": {
+       "version": "0.8.3",
+       "resolved": "https://registry.npmjs.org/websocket-driver/-/websocket-driver-0.8.3.tgz",
+diff --git a/package.json b/package.json
+index 38a1931..252c23c 100644
+--- a/package.json
++++ b/package.json
+@@ -13,6 +13,8 @@
+     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+     "@fontsource/bebas-neue": "^5.3.1",
+     "firebase-admin": "^12.7.0",
++    "livekit-client": "2.20",
++    "livekit-server-sdk": "2.15",
+     "lucide-react": "^0.451.0",
+     "next": "14.2.15",
+     "postgres": "^4.3.0",
+diff --git a/src/app/api/live/comments/route.ts b/src/app/api/live/comments/route.ts
+new file mode 100644
+index 0000000..aaf9d01
+--- /dev/null
++++ b/src/app/api/live/comments/route.ts
+@@ -0,0 +1,30 @@
++import { randomUUID } from 'crypto';
++import { bad, getMeOrNull, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureLive } from '@/lib/live';
++
++export const dynamic = 'force-dynamic';
++
++export async function GET(req: Request) {
++  if (!(await getMeOrNull())) return bad('Login dulu', 401);
++  await ensureLive();
++  const event = new URL(req.url).searchParams.get('event') ?? '';
++  if (!/^[0-9a-f-]{36}$/i.test(event)) return bad('Acara tidak valid');
++  const rows = await sql`select id, name, text from live_comments where event_id = ${event} order by created_at desc limit 50`;
++  return ok({ comments: [...rows].reverse() });
++}
++
++// Tamu boleh komentar, namanya Someone (sama seperti komentar lain di KelasKu)
++export async function POST(req: Request) {
++  const me = await getMeOrNull();
++  if (!me) return bad('Login dulu', 401);
++  const body = await req.json().catch(() => null);
++  const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 200) : '';
++  if (!text) return bad('Komentar kosong');
++  await ensureLive();
++  const [event] = await sql`select id from live_events where ended_at is null order by started_at desc limit 1`;
++  if (!event || event.id !== body?.event) return bad('Acara ini sudah selesai', 409);
++  await sql`insert into live_comments (id, event_id, name, text, created_at)
++    values (${randomUUID()}, ${event.id}, ${me.role === 'guest' ? 'Someone' : me.name}, ${text}, ${Date.now()})`;
++  return ok();
++}
+diff --git a/src/app/api/live/route.ts b/src/app/api/live/route.ts
+index c52a1d7..8494771 100644
+--- a/src/app/api/live/route.ts
++++ b/src/app/api/live/route.ts
+@@ -3,6 +3,7 @@ import { bad, getMeOrNull, needAdmin, needUser, ok } from '@/lib/api';
+ import { sql } from '@/lib/db';
+ import { checkMedia } from '@/lib/files';
+ import { ensureLive } from '@/lib/live';
++import { closeRoom } from '@/lib/livekit';
+ 
+ export const dynamic = 'force-dynamic';
+ 
+@@ -45,7 +46,8 @@ export async function PUT(req: Request) {
+   const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 80) : '';
+   if (!body?.end && !title) return bad('Isi nama acara');
+   await ensureLive();
+-  await sql`update live_events set ended_at = ${Date.now()} where ended_at is null`;
++  const ended = await sql`update live_events set ended_at = ${Date.now()} where ended_at is null returning id`;
++  await Promise.all(ended.map((e) => closeRoom(e.id)));
+   if (!body.end) await sql`insert into live_events (id, title, started_at) values (${randomUUID()}, ${title}, ${Date.now()})`;
+   return ok();
+ }
+diff --git a/src/app/api/live/token/route.ts b/src/app/api/live/token/route.ts
+new file mode 100644
+index 0000000..c7a392b
+--- /dev/null
++++ b/src/app/api/live/token/route.ts
+@@ -0,0 +1,23 @@
++import { randomUUID } from 'crypto';
++import { AccessToken } from 'livekit-server-sdk';
++import { bad, getMeOrNull, ok } from '@/lib/api';
++import { sql } from '@/lib/db';
++import { ensureLive } from '@/lib/live';
++import { livekitEnv } from '@/lib/livekit';
++
++// Tiket masuk ruang siaran: { event, publish }. Tamu hanya bisa menonton.
++export async function POST(req: Request) {
++  const me = await getMeOrNull();
++  if (!me) return bad('Login dulu', 401);
++  const env = livekitEnv();
++  if (!env) return bad('Siaran kamera belum diatur (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)', 503);
++  const body = await req.json().catch(() => null);
++  const publish = body?.publish === true;
++  if (publish && me.role === 'guest') return bad('Tamu hanya bisa menonton', 403);
++  await ensureLive();
++  const [event] = await sql`select id from live_events where ended_at is null order by started_at desc limit 1`;
++  if (!event || event.id !== body?.event) return bad('Acara ini sudah selesai', 409);
++  const at = new AccessToken(env.key, env.secret, { identity: `${me.id}:${randomUUID()}`, name: me.name, ttl: '4h' });
++  at.addGrant({ roomJoin: true, room: event.id, canPublish: publish, canPublishData: false, canSubscribe: true });
++  return ok({ url: env.url, token: await at.toJwt() });
++}
+diff --git a/src/components/LiveFeed.tsx b/src/components/LiveFeed.tsx
+index 6fa306a..a36213e 100644
+--- a/src/components/LiveFeed.tsx
++++ b/src/components/LiveFeed.tsx
+@@ -1,9 +1,10 @@
+ 'use client';
+-import { ImagePlus, SendHorizonal, Trash2, X } from 'lucide-react';
++import { ImagePlus, Radio, SendHorizonal, Trash2, Video, X } from 'lucide-react';
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ import { confirmBox } from '@/lib/dialog';
+ import { uploadMedia } from '@/lib/media';
+ import type { Media } from '@/lib/types';
++import { LiveStage } from './LiveStage';
+ import { MediaView } from './MediaView';
+ 
+ type LiveEvent = { id: string; title: string; started_at: string; ended_at: string | null };
+@@ -23,6 +24,7 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
+   const [busy, setBusy] = useState(false);
+   const [progress, setProgress] = useState(0);
+   const [error, setError] = useState('');
++  const [stage, setStage] = useState<{ id: string; title: string; host: boolean } | null>(null);
+   const input = useRef<HTMLInputElement>(null);
+   const latest = useRef(0);
+ 
+@@ -95,6 +97,14 @@ export function LiveFeed({ meId, canPost, isAdmin }: { meId: string; canPost: bo
+         </div>
+       )}
+ 
++      {event && live && (
++        <div className="flex gap-2 border-b border-white/10 p-4">
++          <button onClick={() => setStage({ id: event.id, title: event.title, host: false })} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/20 py-3 text-sm font-extrabold"><Radio size={18} /> Tonton live</button>
++          {canPost && <button onClick={() => setStage({ id: event.id, title: event.title, host: true })} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 py-3 text-sm font-extrabold"><Video size={18} /> Mulai live kamera</button>}
++        </div>
++      )}
++      {stage && <LiveStage eventId={stage.id} title={stage.title} host={stage.host} onClose={() => setStage(null)} />}
++
+       {isAdmin && !live && (
+         <div className="flex gap-2 border-b border-white/10 p-4">
+           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Nama acara, mis. Class Meeting" className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2" />
+diff --git a/src/components/LiveStage.tsx b/src/components/LiveStage.tsx
+new file mode 100644
+index 0000000..3a47680
+--- /dev/null
++++ b/src/components/LiveStage.tsx
+@@ -0,0 +1,124 @@
++'use client';
++import { Room, RoomEvent, Track, VideoPresets } from 'livekit-client';
++import { Mic, MicOff, SendHorizonal, SwitchCamera, Volume2, X } from 'lucide-react';
++import { useEffect, useRef, useState } from 'react';
++
++type Comment = { id: string; name: string; text: string };
++const post = (url: string, body: object) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
++
++export function LiveStage({ eventId, title, host, onClose }: { eventId: string; title: string; host: boolean; onClose: () => void }) {
++  const stage = useRef<HTMLDivElement>(null);
++  const room = useRef<Room | null>(null);
++  const list = useRef<HTMLDivElement>(null);
++  const [status, setStatus] = useState('Menyambungkan…');
++  const [videos, setVideos] = useState(0);
++  const [viewers, setViewers] = useState(0);
++  const [muted, setMuted] = useState(false);
++  const [blocked, setBlocked] = useState(false);
++  const [front, setFront] = useState(false);
++  const [comments, setComments] = useState<Comment[]>([]);
++  const [text, setText] = useState('');
++  const [error, setError] = useState('');
++
++  useEffect(() => {
++    let closed = false;
++    const r = new Room({ adaptiveStream: true, dynacast: true, videoCaptureDefaults: { facingMode: 'environment', resolution: VideoPresets.h540.resolution } });
++    room.current = r;
++    const add = (track: Track, mirror = false) => {
++      const el = track.attach();
++      if (track.kind === Track.Kind.Video) {
++        el.className = `min-h-0 min-w-0 flex-1 object-cover ${mirror ? '-scale-x-100' : ''}`;
++        setVideos((n) => n + 1);
++      }
++      stage.current?.appendChild(el);
++    };
++    const drop = (track: Track) => {
++      track.detach().forEach((el) => el.remove());
++      if (track.kind === Track.Kind.Video) setVideos((n) => n - 1);
++    };
++    // Penonton = peserta yang tidak boleh menyiarkan
++    const count = () => setViewers([...r.remoteParticipants.values()].filter((p) => !p.permissions?.canPublish).length + (host ? 0 : 1));
++    r.on(RoomEvent.TrackSubscribed, (t) => add(t))
++      .on(RoomEvent.TrackUnsubscribed, drop)
++      .on(RoomEvent.LocalTrackPublished, (p) => p.track?.kind === Track.Kind.Video && add(p.track))
++      .on(RoomEvent.LocalTrackUnpublished, (p) => p.track && drop(p.track))
++      .on(RoomEvent.ParticipantConnected, count)
++      .on(RoomEvent.ParticipantDisconnected, count)
++      .on(RoomEvent.AudioPlaybackStatusChanged, () => setBlocked(!r.canPlaybackAudio))
++      .on(RoomEvent.Disconnected, () => !closed && setStatus('Siaran terputus. Tutup lalu buka lagi.'));
++    (async () => {
++      const res = await post('/api/live/token', { event: eventId, publish: host });
++      const data = await res.json().catch(() => ({}));
++      if (!res.ok) throw new Error(data.error ?? 'Gagal masuk siaran');
++      if (closed) return;
++      await r.connect(data.url, data.token);
++      if (closed) return void r.disconnect();
++      if (host) await r.localParticipant.enableCameraAndMicrophone();
++      count();
++      setStatus('');
++    })().catch((e) => !closed && setStatus(e.name === 'NotAllowedError' ? 'Izinkan akses kamera dan mikrofon dulu.' : e.message));
++    const node = stage.current;
++    return () => { closed = true; r.disconnect(); node?.replaceChildren(); setVideos(0); };
++  }, [eventId, host]);
++
++  useEffect(() => {
++    const load = () => fetch(`/api/live/comments?event=${eventId}`, { cache: 'no-store' })
++      .then((r) => (r.ok ? r.json() : null)).then((d) => d && setComments(d.comments)).catch(() => {});
++    load();
++    const t = setInterval(load, 2000);
++    return () => clearInterval(t);
++  }, [eventId]);
++
++  const last = comments[comments.length - 1]?.id;
++  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [last]);
++
++  async function send() {
++    const value = text.trim();
++    if (!value) return;
++    setText(''); setError('');
++    const res = await post('/api/live/comments', { event: eventId, text: value }).catch(() => null);
++    if (!res?.ok) { setText(value); setError('Komentar gagal terkirim'); }
++  }
++  async function toggleMic() {
++    await room.current?.localParticipant.setMicrophoneEnabled(muted);
++    setMuted(!muted);
++  }
++  async function flip() {
++    const track = room.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack;
++    if (!track) return;
++    await track.restartTrack({ facingMode: front ? 'environment' : 'user' });
++    track.attachedElements.forEach((el) => el.classList.toggle('-scale-x-100', !front));
++    setFront(!front);
++  }
++
++  const round = 'grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/50';
++  return (
++    <div className="fixed inset-0 z-[60] bg-black">
++      <div className="relative mx-auto h-dvh max-w-xl overflow-hidden">
++        <div ref={stage} className="flex h-full flex-col" />
++        {(status || videos < 1) && <p className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-white/70">{status || 'Menunggu penyiar…'}</p>}
++
++        <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent p-3 pt-[max(env(safe-area-inset-top),12px)]">
++          {videos > 0 && <span className="rounded-md bg-red-600 px-2 py-0.5 text-xs font-extrabold">LIVE</span>}
++          <p className="min-w-0 flex-1 truncate text-sm font-bold">{title}</p>
++          <span className="shrink-0 text-xs text-white/70">{viewers} penonton</span>
++          {host && <button onClick={toggleMic} aria-label={muted ? 'Nyalakan mikrofon' : 'Matikan mikrofon'} className={round}>{muted ? <MicOff size={18} /> : <Mic size={18} />}</button>}
++          {host && <button onClick={flip} aria-label="Ganti kamera" className={round}><SwitchCamera size={18} /></button>}
++          <button onClick={onClose} aria-label={host ? 'Akhiri siaranku' : 'Tutup'} className={round}><X size={20} /></button>
++        </div>
++
++        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 pb-[max(env(safe-area-inset-bottom),12px)]">
++          {blocked && <button onClick={() => room.current?.startAudio()} className="mb-2 flex items-center gap-2 rounded-full bg-white px-3 py-2 text-sm font-bold text-black"><Volume2 size={16} /> Nyalakan suara</button>}
++          <div ref={list} className="max-h-[30dvh] space-y-1.5 overflow-y-auto pr-12 text-sm">
++            {comments.map((c) => <p key={c.id} className="break-words drop-shadow"><b className="text-white/70">{c.name}</b> {c.text}</p>)}
++          </div>
++          {error && <p role="alert" className="mt-1 text-sm text-red-400">{error}</p>}
++          <div className="mt-2 flex gap-2">
++            <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} maxLength={200} placeholder="Tulis komentar" className="min-w-0 flex-1 rounded-full bg-white/15 px-4 py-2" />
++            <button onClick={send} aria-label="Kirim komentar" className={round}><SendHorizonal size={18} /></button>
++          </div>
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/lib/live.ts b/src/lib/live.ts
+index b8ec182..380317f 100644
+--- a/src/lib/live.ts
++++ b/src/lib/live.ts
+@@ -3,7 +3,7 @@ import { once } from './once';
+ 
+ let ready: Promise<void> | null = null;
+ export function ensureLive(): Promise<void> {
+-  return (ready ??= once('live-1', async () => {
++  return (ready ??= once('live-2', async () => {
+     await sql`create table if not exists live_events (
+       id uuid primary key, title text not null, started_at bigint not null, ended_at bigint)`;
+     await sql`create table if not exists live_posts (
+@@ -11,6 +11,11 @@ export function ensureLive(): Promise<void> {
+       user_id text not null references users(id) on delete cascade,
+       text text not null default '', media jsonb, created_at bigint not null)`;
+     await sql`create index if not exists live_posts_event on live_posts (event_id, created_at)`;
++    await sql`create table if not exists live_comments (
++      id uuid primary key, event_id uuid not null references live_events(id) on delete cascade,
++      name text not null, text text not null, created_at bigint not null)`;
++    await sql`create index if not exists live_comments_event on live_comments (event_id, created_at)`;
++    await sql`alter table live_comments enable row level security`;
+     await sql`alter table live_events enable row level security`;
+     await sql`alter table live_posts enable row level security`;
+   }).catch((e) => { ready = null; throw e; }));
+diff --git a/src/lib/livekit.ts b/src/lib/livekit.ts
+new file mode 100644
+index 0000000..6d39c7b
+--- /dev/null
++++ b/src/lib/livekit.ts
+@@ -0,0 +1,12 @@
++import { RoomServiceClient } from 'livekit-server-sdk';
++
++export function livekitEnv() {
++  const { LIVEKIT_URL: url, LIVEKIT_API_KEY: key, LIVEKIT_API_SECRET: secret } = process.env;
++  return url && key && secret ? { url, key, secret } : null;
++}
++
++/** Putus semua penyiar dan penonton. Gagal (mis. room belum ada) diabaikan. */
++export async function closeRoom(name: string) {
++  const env = livekitEnv();
++  if (env) await new RoomServiceClient(env.url.replace(/^ws/, 'http'), env.key, env.secret).deleteRoom(name).catch(() => {});
++}
+-- 
+2.43.0
+
