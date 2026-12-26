@@ -125,3 +125,11 @@ input, textarea, button { font: inherit; letter-spacing: inherit; }
 
 /* Tahan lama pada gambar tidak memunculkan menu/seret bawaan browser */
 img, video { -webkit-touch-callout: none; -webkit-user-drag: none; }
+/* Menu lainnya di beranda: latar memudar, panel naik, ikon muncul berurutan. */
+@keyframes menu-fade { from { opacity: 0; } }
+@keyframes menu-up { from { transform: translateY(100%); } }
+@keyframes menu-item { from { opacity: 0; transform: translateY(12px) scale(.95); } }
+.menu-fade { animation: menu-fade .2s ease-out; }
+.menu-up { animation: menu-up .3s cubic-bezier(.22,1,.36,1); }
+.menu-item { animation: menu-item .25s ease-out backwards; }
+@media (prefers-reduced-motion: reduce) { .menu-fade, .menu-up, .menu-item { animation: none; } }

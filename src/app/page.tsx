@@ -1,7 +1,8 @@
-import { CalendarCheck, Camera, Clapperboard, GraduationCap, HeartHandshake, History, Hourglass, Images, Inbox, Shield, Sparkles, Palette, Waypoints, Radio, Store, Moon } from 'lucide-react';
+import { GraduationCap } from 'lucide-react';
 import Link from 'next/link';
 import { EventFloatingButton } from '@/components/EventFloatingButton';
 import { Feed } from '@/components/Feed';
+import { ShortcutMenu } from '@/components/ShortcutMenu';
 import { StoryBar } from '@/components/StoryBar';
 import { requireMe } from '@/lib/auth';
 import { activeEvents } from '@/lib/events';
@@ -15,25 +16,25 @@ export default async function Home() {
   const me = await requireMe();
   const [posts, following, rings, memories, gradLeft] = await Promise.all([listPosts(me), me.role === 'guest' ? [] : followingIds(me.id), listRings(me.id), countMemories().catch(() => 0), gradDaysLeft().catch(() => null)]);
   const shortcuts = [
-    ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', Icon: CalendarCheck, badge: 0 }] : []),
-    ...(me.role !== 'guest' ? [{ href: '/toko', label: 'Toko', Icon: Store, badge: 0 }] : []),
-    ...(me.role !== 'guest' ? [{ href: '/werewolf', label: 'Werewolf', Icon: Moon, badge: 0 }] : []),
-    { href: '/live', label: 'Live', Icon: Radio, badge: 0 },
-    { href: '/kenangan', label: 'Kenangan', Icon: History, badge: memories },
-    { href: '/pertemanan', label: 'Jaringan', Icon: Waypoints, badge: 0 },
-    { href: '/wrapped', label: 'Wrapped', Icon: Sparkles, badge: 0 },
-    { href: '/apresiasi', label: 'Apresiasi', Icon: HeartHandshake, badge: 0 },
-    { href: '/galeri', label: 'Galeri', Icon: Images, badge: 0 },
-    { href: '/random-picture', label: 'Random', Icon: Camera, badge: 0 },
-    { href: '/film', label: 'Film', Icon: Clapperboard, badge: 0 },
-    { href: '/canvas', label: 'Canvas', Icon: Palette, badge: 0 },
+    ...(me.role !== 'guest' ? [{ href: '/tugas', label: 'Roster', badge: 0 }] : []),
+    ...(me.role !== 'guest' ? [{ href: '/toko', label: 'Toko', badge: 0 }] : []),
+    ...(me.role !== 'guest' ? [{ href: '/werewolf', label: 'Werewolf', badge: 0 }] : []),
+    { href: '/live', label: 'Live', badge: 0 },
+    { href: '/kenangan', label: 'Kenangan', badge: memories },
+    { href: '/pertemanan', label: 'Jaringan', badge: 0 },
+    { href: '/wrapped', label: 'Wrapped', badge: 0 },
+    { href: '/apresiasi', label: 'Apresiasi', badge: 0 },
+    { href: '/galeri', label: 'Galeri', badge: 0 },
+    { href: '/random-picture', label: 'Random', badge: 0 },
+    { href: '/film', label: 'Film', badge: 0 },
+    { href: '/canvas', label: 'Canvas', badge: 0 },
     ...(me.role !== 'guest'
       ? [
-          { href: '/saran', label: 'Saran', Icon: Inbox, badge: 0 },
-          { href: '/kapsul', label: 'Kapsul', Icon: Hourglass, badge: 0 },
+          { href: '/saran', label: 'Saran', badge: 0 },
+          { href: '/kapsul', label: 'Kapsul', badge: 0 },
         ]
       : []),
-    ...(me.role === 'admin' ? [{ href: '/admin', label: 'Admin', Icon: Shield, badge: 0 }] : []),
+    ...(me.role === 'admin' ? [{ href: '/admin', label: 'Admin', badge: 0 }] : []),
   ];
   const currentEvents = activeEvents();
   const activeEvent = currentEvents[0];
@@ -60,15 +61,7 @@ export default async function Home() {
             <span className="min-w-0 flex-1 truncate">{gradText}</span>
             <span className="text-white/40">›</span>
           </Link>
-          <nav aria-label="Pintasan" className="mt-3 grid grid-cols-4 gap-2">
-            {shortcuts.map(({ href, label, Icon, badge }) => (
-              <Link key={href} href={href} className="relative flex min-w-0 flex-col items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] px-1 py-3 text-[12px] font-bold transition hover:bg-white/10 active:scale-95">
-                <Icon size={22} className="text-white/70" />
-                <span className="max-w-full truncate">{label}</span>
-                {badge > 0 && <span className="absolute right-1.5 top-1.5 min-w-[18px] rounded-full bg-white px-1 text-center text-[10px] font-extrabold text-black">{badge}</span>}
-              </Link>
-            ))}
-          </nav>
+          <ShortcutMenu items={shortcuts} />
         </div>
       }
     />
