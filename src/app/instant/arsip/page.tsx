@@ -14,7 +14,7 @@ export default async function InstantArchivePage() {
   const items = await listMine(me.id);
   return (
     <>
-      <Header title="Instant-ku" back right={<Link href="/instant/new" aria-label="Jepret instant" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Camera size={21} /></Link>} />
+      <Header title="Instant kamu" back right={<Link href="/instant/new" aria-label="Jepret instant" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Camera size={21} /></Link>} />
       <p className="px-4 py-2 text-xs text-white/45">Hanya kamu yang bisa melihat halaman ini.</p>
       <InstantArchive items={items} />
     </>

@@ -1,15 +1,19 @@
 'use client';
-import { SendHorizonal, ShieldCheck, X } from 'lucide-react';
+import { Archive, Camera, SendHorizonal, X } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { timeAgo } from '@/lib/format';
 import { secureScreen } from '@/lib/instantClient';
 import { INSTANT_REACTIONS, MAX_INSTANT_COMMENT } from '@/lib/instantShared';
 import type { InstantCard, InstantComment } from '@/lib/instants';
+import { instantShape } from '@/lib/instantShape';
 import { Avatar } from '../Avatar';
 import { UserName } from '../UserName';
 
 const SWIPE = 90; // jarak geser (px) supaya kartu teratas terlempar
+/** Posisi [kiri, atas] tiap reaksi, urut sama dengan INSTANT_REACTIONS. */
+const SPOTS = [[6, 22], [82, 0], [158, 22], [44, 68], [120, 68]];
 
 /** Tumpukan foto instant: geser kartu teratas untuk melihat berikutnya. Yang sudah digeser hilang. */
 export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClose: () => void }) {
@@ -105,24 +109,21 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex select-none flex-col bg-black [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Foto instant">
-      <div className="mx-auto flex w-full max-w-xl items-center gap-2.5 px-3 pb-2 pt-[max(env(safe-area-inset-top),10px)]">
-        <Avatar user={card.author} size={36} />
-        <div className="min-w-0 flex-1 leading-tight">
-          <UserName user={card.author} className="text-[15px] font-bold" badge={14} />
-          <p className="text-[12px] text-white/55">{timeAgo(card.createdAt)} · sekali lihat</p>
-        </div>
-        <span className="text-[12px] font-bold text-white/45">{i + 1}/{cards.length}</span>
-        <button onClick={onClose} aria-label="Tutup" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={22} /></button>
+      <div className="mx-auto flex w-full max-w-xl items-center gap-1 px-3 pt-[max(env(safe-area-inset-top),10px)]">
+        <button onClick={onClose} aria-label="Tutup" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><X size={24} /></button>
+        <span className="flex-1 text-center text-[12px] font-bold text-white/45">{i + 1}/{cards.length}</span>
+        <Link href="/instant/arsip" aria-label="Tempat simpan instant" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Archive size={21} /></Link>
+        <Link href="/instant/new" aria-label="Jepret instant" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Camera size={21} /></Link>
       </div>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 items-center justify-center px-5">
-        <div className="relative aspect-[3/4] max-h-full w-full">
+      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col items-center overflow-y-auto px-5 pt-3">
+        <div className="relative aspect-square w-[min(100%,44dvh)] shrink-0">
           {behind.map((c, k) => (
-            <div key={c.id} aria-hidden className="absolute inset-0 rounded-3xl border border-white/10 bg-neutral-800" style={{ transform: `rotate(${(k + 1) * (k % 2 ? -4 : 4)}deg) scale(${1 - (k + 1) * 0.04})`, zIndex: 2 - k }} />
+            <div key={c.id} aria-hidden className="absolute inset-0 bg-neutral-800" style={{ ...instantShape, transform: `rotate(${(k + 1) * (k % 2 ? -6 : 6)}deg) scale(${1 - (k + 1) * 0.04})`, zIndex: 2 - k }} />
           ))}
           <div
             key={card.id}
-            className="absolute inset-0 z-10 touch-none overflow-hidden rounded-3xl border border-white/15 bg-neutral-900 shadow-2xl"
+            className="absolute inset-0 z-10 touch-none"
             style={{ transform: `translateX(${x}px) rotate(${x / 22}deg)`, opacity: leaving ? 0 : 1, transition: startX.current === null ? 'transform .22s ease, opacity .22s ease' : 'none' }}
             onPointerDown={(e) => { startX.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId); }}
             onPointerMove={(e) => { if (startX.current !== null) setDrag(e.clientX - startX.current); }}
@@ -134,37 +135,48 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
             }}
             onPointerCancel={() => { startX.current = null; setDrag(0); }}
           >
-            {ready
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={photo.url} alt="Foto instant" draggable={false} className="pointer-events-none h-full w-full object-cover" />
-              : <p className="grid h-full place-items-center px-6 text-center text-sm text-white/55">{error || 'Membuka…'}</p>}
-            {ready && card.caption && (
-              <p className="pointer-events-none absolute inset-x-4 bottom-4 mx-auto w-fit max-w-[90%] break-words rounded-2xl bg-black/55 px-3.5 py-1.5 text-center text-[15px] font-bold backdrop-blur">{card.caption}</p>
-            )}
+            <div className="relative h-full w-full bg-neutral-900" style={instantShape}>
+              {ready
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={photo.url} alt="Foto instant" draggable={false} className="pointer-events-none h-full w-full object-cover" />
+                : <p className="grid h-full place-items-center px-8 text-center text-sm text-white/55">{error || 'Membuka…'}</p>}
+              {ready && card.caption && (
+                <p className="pointer-events-none absolute inset-x-4 bottom-8 mx-auto w-fit max-w-[80%] break-words rounded-2xl bg-black/55 px-3.5 py-1.5 text-center text-[15px] font-bold backdrop-blur">{card.caption}</p>
+              )}
+            </div>
             {pops.map((p) => (
               <span key={p.key} aria-hidden className="instant-fly pointer-events-none absolute bottom-6 left-1/2 text-5xl" style={{ animationDuration: '1.3s' }} onAnimationEnd={() => setPops((l) => l.filter((q) => q.key !== p.key))}>{p.emoji}</span>
             ))}
           </div>
         </div>
-      </div>
 
-      <div className="mx-auto w-full max-w-xl space-y-2.5 px-4 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+        <div className="mt-3 flex shrink-0 items-center gap-2 text-[13px]">
+          <Avatar user={card.author} size={24} />
+          <UserName user={card.author} className="font-bold" badge={13} />
+          <span className="text-white/45">{timeAgo(card.createdAt)}</span>
+        </div>
+
+        {/* Lima reaksi bulat: hati di tengah atas, sisanya melengkung di sekelilingnya. */}
+        <div className="relative mx-auto mt-3 h-[124px] w-[220px] shrink-0">
+          {INSTANT_REACTIONS.map((e, k) => (
+            <button key={e} type="button" disabled={!ready} onClick={() => void react(e)} aria-label={`Reaksi ${e}`} style={{ left: SPOTS[k][0], top: SPOTS[k][1] }} className="absolute grid h-14 w-14 place-items-center rounded-full bg-white/10 text-[28px] transition active:scale-125 disabled:opacity-40">{e}</button>
+          ))}
+        </div>
+
         {sent.length > 0 && (
-          <ul className="max-h-20 space-y-1 overflow-y-auto text-[13px]">
+          <ul className="mt-2 w-full space-y-1 text-[13px]">
             {sent.map((c) => <li key={c.id} className="break-words"><b>Kamu</b> {c.text}</li>)}
           </ul>
         )}
+      </div>
+
+      <div className="mx-auto w-full max-w-xl space-y-1.5 px-4 pb-[max(env(safe-area-inset-bottom),14px)] pt-2">
         {note && <p role="status" className="text-center text-[13px] text-red-400">{note}</p>}
-        <div className="flex justify-between">
-          {INSTANT_REACTIONS.map((e) => (
-            <button key={e} type="button" disabled={!ready} onClick={() => void react(e)} aria-label={`Reaksi ${e}`} className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-2xl transition active:scale-125 disabled:opacity-40">{e}</button>
-          ))}
-        </div>
         <form onSubmit={comment} className="flex items-center gap-2">
-          <input value={text} onChange={(e) => setText(e.target.value)} disabled={!ready} maxLength={MAX_INSTANT_COMMENT} placeholder={`Komentari ${card.author.name.split(' ')[0]}…`} aria-label="Tulis komentar" className="input flex-1 select-text !rounded-full !py-2.5" />
-          <button type="submit" onPointerDown={(e) => e.preventDefault()} disabled={!ready || !text.trim() || busy} aria-label="Kirim komentar" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-black disabled:opacity-40"><SendHorizonal size={19} /></button>
+          <input value={text} onChange={(e) => setText(e.target.value)} disabled={!ready} maxLength={MAX_INSTANT_COMMENT} placeholder={`Balas ke ${card.author.name.split(' ')[0]}…`} aria-label="Tulis komentar" className="input flex-1 select-text !rounded-full !border-transparent !bg-white/10 !py-3" />
+          {text.trim() && <button type="submit" onPointerDown={(e) => e.preventDefault()} disabled={!ready || busy} aria-label="Kirim komentar" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white text-black disabled:opacity-40"><SendHorizonal size={19} /></button>}
         </form>
-        <p className="flex items-center justify-center gap-1.5 text-[11px] text-white/35"><ShieldCheck size={12} /> Geser fotonya untuk lanjut. Setelah ditutup tidak bisa dilihat lagi.</p>
+        <p className="text-center text-[11px] text-white/35">Geser fotonya untuk lanjut · hanya sekali lihat</p>
       </div>
     </div>,
     document.body,

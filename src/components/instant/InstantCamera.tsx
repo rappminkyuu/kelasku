@@ -1,9 +1,10 @@
 'use client';
-import { Archive, SwitchCamera, X } from 'lucide-react';
+import { Archive, SwitchCamera, Type, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { INSTANT_H, INSTANT_W, MAX_INSTANT_CAPTION } from '@/lib/instantShared';
+import { instantShape } from '@/lib/instantShape';
 
 /** Kamera instant: sekali jepret langsung terkirim. Tanpa galeri, tanpa edit. */
 export function InstantCamera() {
@@ -14,6 +15,7 @@ export function InstantCamera() {
   const [camError, setCamError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [caption, setCaption] = useState('');
+  const [typing, setTyping] = useState(false);
   const [shot, setShot] = useState<string | null>(null);
   const [sentId, setSentId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,7 +28,7 @@ export function InstantCamera() {
     setCamError('');
     const md = navigator.mediaDevices;
     if (!md?.getUserMedia) { setCamError('Kamera tidak didukung di perangkat ini.'); return; }
-    md.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
+    md.getUserMedia({ video: { facingMode: facing, width: { ideal: 1440 }, height: { ideal: 1440 } }, audio: false })
       .then((s) => {
         if (stop) return s.getTracks().forEach((t) => t.stop());
         stream = s;
@@ -44,7 +46,7 @@ export function InstantCamera() {
     if (!v || !v.videoWidth || busy) return;
     setBusy(true);
     setError('');
-    // Potong bagian tengah menjadi 3:4, sama seperti yang terlihat di pratinjau.
+    // Potong bagian tengah menjadi persegi, sama seperti yang terlihat di pratinjau.
     const ratio = INSTANT_W / INSTANT_H;
     const sw = Math.min(v.videoWidth, v.videoHeight * ratio);
     const sh = sw / ratio;
@@ -84,47 +86,51 @@ export function InstantCamera() {
         <Link href="/instant/arsip" aria-label="Tempat simpan instant" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Archive size={21} /></Link>
       </div>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 items-center justify-center px-4 py-3">
-        <div className="relative aspect-[3/4] max-h-full w-full overflow-hidden rounded-3xl border border-white/10 bg-neutral-900">
-          <video ref={video} playsInline muted autoPlay onLoadedMetadata={() => setReady(true)} className={`h-full w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''}`} />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {shot && <img src={shot} alt="Hasil jepretan" className="absolute inset-0 h-full w-full object-cover" />}
-          {camError && (
-            <div className="absolute inset-0 grid place-content-center gap-3 bg-neutral-900 px-6 text-center text-sm text-white/70">
-              <p>{camError}</p>
-              <button onClick={() => setAttempt((n) => n + 1)} className="btn btn-ghost mx-auto">Coba lagi</button>
+      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col items-center justify-center px-4">
+        <div className="relative aspect-square w-[min(100%,56dvh)] shrink-0">
+          <div className="relative h-full w-full bg-neutral-900" style={instantShape}>
+            <video ref={video} playsInline muted autoPlay onLoadedMetadata={() => setReady(true)} className={`h-full w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''}`} />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {shot && <img src={shot} alt="Hasil jepretan" className="absolute inset-0 h-full w-full object-cover" />}
+            {camError && (
+              <div className="absolute inset-0 grid place-content-center gap-3 bg-neutral-900 px-8 text-center text-sm text-white/70">
+                <p>{camError}</p>
+                <button onClick={() => setAttempt((n) => n + 1)} className="btn btn-ghost mx-auto">Coba lagi</button>
+              </div>
+            )}
+            {!shot && !camError && (typing || caption) && (
+              <input autoFocus value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={MAX_INSTANT_CAPTION} placeholder="Tambah keterangan…" aria-label="Keterangan foto" className="absolute inset-x-10 bottom-8 rounded-2xl bg-black/55 px-4 py-2 text-center text-[15px] font-bold outline-none backdrop-blur placeholder:text-white/60" />
+            )}
+            {shot && caption.trim() && <p className="absolute inset-x-4 bottom-8 mx-auto w-fit max-w-[80%] break-words rounded-2xl bg-black/55 px-3.5 py-1.5 text-center text-[15px] font-bold">{caption.trim()}</p>}
+          </div>
+        </div>
+
+        <div className="mt-8 w-full">
+          {error && <p role="alert" className="mb-3 text-center text-sm text-red-400">{error}</p>}
+          {shot ? (
+            <div className="space-y-3 text-center">
+              <p role="status" className="text-sm font-bold">{sentId ? 'Terkirim ke teman sekelas' : 'Mengirim…'}</p>
+              {sentId && (
+                <div className="flex justify-center gap-2">
+                  <button onClick={undo} className="btn btn-ghost">Batalkan</button>
+                  <button onClick={() => { setShot(null); setSentId(null); setCaption(''); setTyping(false); }} className="btn btn-ghost">Jepret lagi</button>
+                  <button onClick={() => { router.push('/'); router.refresh(); }} className="btn btn-primary">Selesai</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-10">
+              <button onClick={() => setTyping((t) => !t)} aria-label="Tambah keterangan" aria-pressed={typing} className="grid h-12 w-12 place-items-center rounded-full bg-white/10"><Type size={21} /></button>
+              <button onClick={() => void snap()} disabled={!ready || busy} aria-label="Jepret dan kirim" className="grid h-[84px] w-[84px] place-items-center rounded-full border-4 border-white/40 transition active:scale-90 disabled:opacity-40">
+                <span className="h-[66px] w-[66px] rounded-full bg-white" />
+              </button>
+              <button onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))} aria-label="Putar kamera" className="grid h-12 w-12 place-items-center rounded-full bg-white/10"><SwitchCamera size={22} /></button>
             </div>
           )}
-          {!shot && !camError && (
-            <input value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={MAX_INSTANT_CAPTION} placeholder="Tambah keterangan…" aria-label="Keterangan foto" className="absolute inset-x-6 bottom-4 rounded-2xl bg-black/55 px-4 py-2 text-center text-[15px] font-bold outline-none backdrop-blur placeholder:text-white/60" />
-          )}
-          {shot && caption.trim() && <p className="absolute inset-x-4 bottom-4 mx-auto w-fit max-w-[90%] break-words rounded-2xl bg-black/55 px-3.5 py-1.5 text-center text-[15px] font-bold">{caption.trim()}</p>}
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-xl px-6 pb-[max(env(safe-area-inset-bottom),22px)]">
-        {error && <p role="alert" className="mb-3 text-center text-sm text-red-400">{error}</p>}
-        {shot ? (
-          <div className="space-y-3 text-center">
-            <p role="status" className="text-sm font-bold">{sentId ? 'Terkirim ke teman sekelas' : 'Mengirim…'}</p>
-            {sentId && (
-              <div className="flex justify-center gap-2">
-                <button onClick={undo} className="btn btn-ghost">Batalkan</button>
-                <button onClick={() => { setShot(null); setSentId(null); setCaption(''); }} className="btn btn-ghost">Jepret lagi</button>
-                <button onClick={() => { router.push('/'); router.refresh(); }} className="btn btn-primary">Selesai</button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 items-center">
-            <span />
-            <button onClick={() => void snap()} disabled={!ready || busy} aria-label="Jepret dan kirim" className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-white transition active:scale-90 disabled:opacity-40">
-              <span className="h-[62px] w-[62px] rounded-full bg-white" />
-            </button>
-            <button onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))} aria-label="Putar kamera" className="justify-self-end grid h-12 w-12 place-items-center rounded-full bg-white/10"><SwitchCamera size={22} /></button>
-          </div>
-        )}
-      </div>
+      <p className="mx-auto mb-[max(env(safe-area-inset-bottom),20px)] mt-3 flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-[13px] font-bold"><Users size={15} /> Teman sekelas</p>
     </div>
   );
 }

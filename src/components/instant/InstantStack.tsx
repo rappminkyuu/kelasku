@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { canViewInstant, isApk } from '@/lib/instantClient';
 import type { InstantCard } from '@/lib/instants';
+import { instantShape } from '@/lib/instantShape';
 import { Avatar } from '../Avatar';
 import { FlyingReactions, type FlyHandle } from './FlyingReactions';
 import { InstantViewer } from './InstantViewer';
@@ -48,10 +49,10 @@ export function InstantStack() {
     <div className="border-b border-white/10 px-4 py-3">
       <div className="flex items-center gap-4">
         <button type="button" onClick={view} disabled={!inbox.length} className="flex min-w-0 flex-1 items-center gap-4 text-left disabled:cursor-default" aria-label={inbox.length ? `Buka ${inbox.length} foto instant` : 'Belum ada foto instant'}>
-          <span className="relative ml-1 block h-16 w-12 shrink-0">
-            <span aria-hidden className="absolute inset-0 -rotate-12 rounded-lg border border-white/15 bg-neutral-800" />
-            <span aria-hidden className="absolute inset-0 rotate-6 rounded-lg border border-white/15 bg-neutral-700" />
-            <span className="absolute inset-0 grid place-items-center rounded-lg border-2 border-white bg-neutral-900">
+          <span className="relative ml-1 block h-14 w-14 shrink-0">
+            <span aria-hidden className="absolute inset-0 -rotate-12 bg-neutral-700" style={instantShape} />
+            <span aria-hidden className="absolute inset-0 rotate-12 bg-neutral-600" style={instantShape} />
+            <span className="absolute inset-0 grid place-items-center bg-neutral-800" style={instantShape}>
               {inbox[0] ? <Avatar user={inbox[0].author} size={32} /> : <Camera size={18} className="text-white/40" />}
             </span>
             {inbox.length > 0 && <span key={inbox.length} className="pop absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[11px] font-extrabold text-black ring-2 ring-black">{inbox.length}</span>}
