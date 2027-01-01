@@ -17,7 +17,6 @@ export function InstantCamera() {
   const [caption, setCaption] = useState('');
   const [typing, setTyping] = useState(false);
   const [shot, setShot] = useState<string | null>(null);
-  const [sentId, setSentId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -65,18 +64,14 @@ export function InstantCamera() {
     form.append('caption', caption);
     const res = await fetch('/api/instants', { method: 'POST', body: form }).catch(() => null);
     const data = await res?.json().catch(() => null);
-    setBusy(false);
-    if (!res?.ok) { setShot(null); return setError(data?.error ?? 'Gagal mengirim. Coba lagi.'); }
-    setSentId(data.id);
-  }, [busy, caption, facing]);
-
-  async function undo() {
-    if (!sentId) return;
-    const res = await fetch(`/api/instants/${sentId}`, { method: 'DELETE' }).catch(() => null);
-    if (!res?.ok) return setError('Gagal membatalkan');
-    setSentId(null);
-    setShot(null);
-  }
+    if (!res?.ok) {
+      setBusy(false);
+      setShot(null);
+      return setError(data?.error ?? 'Gagal mengirim. Coba lagi.');
+    }
+    router.replace('/');
+    router.refresh();
+  }, [busy, caption, facing, router]);
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-black">
@@ -108,16 +103,7 @@ export function InstantCamera() {
         <div className="mt-8 w-full">
           {error && <p role="alert" className="mb-3 text-center text-sm text-red-400">{error}</p>}
           {shot ? (
-            <div className="space-y-3 text-center">
-              <p role="status" className="text-sm font-bold">{sentId ? 'Terkirim ke teman sekelas' : 'Mengirim…'}</p>
-              {sentId && (
-                <div className="flex justify-center gap-2">
-                  <button onClick={undo} className="btn btn-ghost">Batalkan</button>
-                  <button onClick={() => { setShot(null); setSentId(null); setCaption(''); setTyping(false); }} className="btn btn-ghost">Jepret lagi</button>
-                  <button onClick={() => { router.push('/'); router.refresh(); }} className="btn btn-primary">Selesai</button>
-                </div>
-              )}
-            </div>
+            <p role="status" className="text-center text-sm font-bold">Mengirim…</p>
           ) : (
             <div className="flex items-center justify-center gap-10">
               <button onClick={() => setTyping((t) => !t)} aria-label="Tambah keterangan" aria-pressed={typing} className="grid h-12 w-12 place-items-center rounded-full bg-white/10"><Type size={21} /></button>
