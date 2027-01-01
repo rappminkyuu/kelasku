@@ -1,6 +1,7 @@
 'use client';
 import { Archive, Camera, SendHorizonal, X } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { timeAgo } from '@/lib/format';
@@ -11,23 +12,21 @@ import { instantShape } from '@/lib/instantShape';
 import { Avatar } from '../Avatar';
 import { UserName } from '../UserName';
 
-const SWIPE = 90; // jarak geser (px) supaya kartu teratas terlempar
 /** Posisi [kiri, atas] tiap reaksi, urut sama dengan INSTANT_REACTIONS. */
 const SPOTS = [[6, 22], [82, 0], [158, 22], [44, 68], [120, 68]];
 
-/** Tumpukan foto instant: geser kartu teratas untuk melihat berikutnya. Yang sudah digeser hilang. */
+/** Tumpukan foto instant: tap foto untuk lanjut dengan animasi geser. Setelah foto terakhir, langsung buka kamera instant. */
 export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClose: () => void }) {
+  const router = useRouter();
   const [i, setI] = useState(0);
   const [photo, setPhoto] = useState<{ id: string; url: string } | null>(null);
   const [error, setError] = useState('');
-  const [drag, setDrag] = useState(0);
   const [leaving, setLeaving] = useState(0);
   const [text, setText] = useState('');
   const [sent, setSent] = useState<InstantComment[]>([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [pops, setPops] = useState<{ key: number; emoji: string }[]>([]);
-  const startX = useRef<number | null>(null);
   const opened = useRef(new Map<string, Promise<string>>());
   const popKey = useRef(0);
   const card = cards[i];
@@ -55,7 +54,7 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
   useEffect(() => {
     if (!card) return;
     let stop = false;
-    setError(''); setText(''); setSent([]); setNote(''); setDrag(0); setLeaving(0);
+    setError(''); setText(''); setSent([]); setNote(''); setLeaving(0);
     // Disimpan per id: server hanya memberi foto sekali, jadi jangan sampai diminta dua kali.
     let p = opened.current.get(card.id);
     if (!p) {
@@ -72,10 +71,16 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
     return () => { stop = true; };
   }, [card?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function next(dir: number) {
+  function next() {
     if (leaving) return;
-    setLeaving(dir);
-    setTimeout(() => (i < cards.length - 1 ? setI(i + 1) : onClose()), 220);
+    setLeaving(i % 2 === 0 ? -1 : 1);
+    setTimeout(() => {
+      if (i < cards.length - 1) setI(i + 1);
+      else {
+        onClose();
+        router.push('/instant/new');
+      }
+    }, 260);
   }
 
   async function react(emoji: string) {
@@ -104,7 +109,7 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
 
   if (!card) return null;
   const ready = photo?.id === card.id;
-  const x = leaving ? leaving * 600 : drag;
+  const x = leaving ? leaving * 520 : 0;
   const behind = cards.slice(i + 1, i + 3);
 
   return createPortal(
@@ -119,21 +124,30 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col items-center overflow-y-auto px-5 pt-3">
         <div className="relative aspect-square w-[min(100%,44dvh)] shrink-0">
           {behind.map((c, k) => (
-            <div key={c.id} aria-hidden className="absolute inset-0 bg-neutral-800" style={{ ...instantShape, transform: `rotate(${(k + 1) * (k % 2 ? -6 : 6)}deg) scale(${1 - (k + 1) * 0.04})`, zIndex: 2 - k }} />
+            <div
+              key={c.id}
+              aria-hidden
+              className="absolute inset-0 bg-neutral-800/95 ring-1 ring-white/15 shadow-xl transition-transform duration-300"
+              style={{
+                ...instantShape,
+                transform: `translate(${(k + 1) * (k % 2 ? -10 : 10)}px, ${(k + 1) * 4}px) rotate(${(k + 1) * (k % 2 ? -7 : 7)}deg) scale(${1 - (k + 1) * 0.04})`,
+                zIndex: 2 - k,
+              }}
+            />
           ))}
           <div
             key={card.id}
-            className="absolute inset-0 z-10 touch-none"
-            style={{ transform: `translateX(${x}px) rotate(${x / 22}deg)`, opacity: leaving ? 0 : 1, transition: startX.current === null ? 'transform .22s ease, opacity .22s ease' : 'none' }}
-            onPointerDown={(e) => { startX.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId); }}
-            onPointerMove={(e) => { if (startX.current !== null) setDrag(e.clientX - startX.current); }}
-            onPointerUp={(e) => {
-              if (startX.current === null) return;
-              const d = e.clientX - startX.current;
-              startX.current = null;
-              if (Math.abs(d) > SWIPE) next(Math.sign(d)); else setDrag(0);
+            role="button"
+            tabIndex={0}
+            aria-label="Tap untuk foto berikutnya"
+            onClick={next}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); next(); } }}
+            className="absolute inset-0 z-10 cursor-pointer"
+            style={{
+              transform: `translateX(${x}px) rotate(${x / 20}deg)`,
+              opacity: leaving ? 0 : 1,
+              transition: 'transform .26s cubic-bezier(.22,.8,.36,1), opacity .24s ease',
             }}
-            onPointerCancel={() => { startX.current = null; setDrag(0); }}
           >
             <div className="relative h-full w-full bg-neutral-900" style={instantShape}>
               {ready
@@ -176,7 +190,7 @@ export function InstantViewer({ cards, onClose }: { cards: InstantCard[]; onClos
           <input value={text} onChange={(e) => setText(e.target.value)} disabled={!ready} maxLength={MAX_INSTANT_COMMENT} placeholder={`Balas ke ${card.author.name.split(' ')[0]}…`} aria-label="Tulis komentar" className="input flex-1 select-text !rounded-full !border-transparent !bg-white/10 !py-3" />
           {text.trim() && <button type="submit" onPointerDown={(e) => e.preventDefault()} disabled={!ready || busy} aria-label="Kirim komentar" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white text-black disabled:opacity-40"><SendHorizonal size={19} /></button>}
         </form>
-        <p className="text-center text-[11px] text-white/35">Geser fotonya untuk lanjut · hanya sekali lihat</p>
+        <p className="text-center text-[11px] text-white/35">Tap fotonya untuk lanjut · hanya sekali lihat</p>
       </div>
     </div>,
     document.body,
