@@ -2,6 +2,7 @@ import { GraduationCap } from 'lucide-react';
 import Link from 'next/link';
 import { EventFloatingButton } from '@/components/EventFloatingButton';
 import { Feed } from '@/components/Feed';
+import { InstantStack } from '@/components/instant/InstantStack';
 import { ShortcutMenu } from '@/components/ShortcutMenu';
 import { StoryBar } from '@/components/StoryBar';
 import { requireMe } from '@/lib/auth';
@@ -53,7 +54,7 @@ export default async function Home() {
       posts={posts}
       followingIds={following}
       hasActiveEvent={currentEvents.length > 0}
-      stories={<StoryBar me={me} rings={rings} />}
+      stories={<><StoryBar me={me} rings={rings} />{me.role !== 'guest' && <InstantStack />}</>}
       shortcuts={
         <div className="border-b border-white/10 p-3">
           <Link href="/kelulusan" className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-bold transition hover:bg-white/10 active:scale-[0.98]">

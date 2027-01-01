@@ -10,5 +10,7 @@ const config: CapacitorConfig = {
   webDir: 'www',
   server: { url, cleartext: false },
   android: { backgroundColor: '#000000' },
+  // Anti screenshot/rekam layar tidak aktif dari awal; web menyalakannya hanya saat foto instant dibuka.
+  plugins: { PrivacyScreen: { enable: false } },
 };
 export default config;

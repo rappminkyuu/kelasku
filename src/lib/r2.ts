@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const need = (k: string) => {
@@ -29,6 +29,12 @@ export const presignPut = (key: string, contentType: string, size: number) =>
 
 export const putObject = (key: string, body: Buffer, contentType: string) =>
   s3().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType, CacheControl: 'public, max-age=31536000, immutable' }));
+
+/** Ambil isi file lewat server, untuk media yang tidak boleh punya alamat publik (foto instant). */
+export async function getObjectBytes(key: string): Promise<Uint8Array> {
+  const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+  return res.Body!.transformToByteArray();
+}
 
 export const deleteObject = (key: string) => s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
 

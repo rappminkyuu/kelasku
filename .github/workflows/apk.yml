@@ -30,6 +30,9 @@ jobs:
           grep -q RECORD_AUDIO android/app/src/main/AndroidManifest.xml
           # Live kamera: izin kamera
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          # Foto instant: simpan hasil unduhan ke folder Dokumen (izin hanya perlu di Android 10 ke bawah)
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<application android:requestLegacyExternalStorage="true"#' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/drawable
           cp res/ic_stat_kelasku.xml android/app/src/main/res/drawable/
       - name: Build APK
