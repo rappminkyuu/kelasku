@@ -1,5 +1,5 @@
 'use client';
-import { FastForward, Heart, MessageCircle, Music2, Play, Repeat2, Send, Volume2, VolumeX } from 'lucide-react';
+import { FastForward, Heart, MessageCircle, Music2, Play, Repeat2, Send, SquareSplitVertical, Volume2, VolumeX } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trackView } from '@/lib/trackView';
@@ -432,6 +432,12 @@ function ReelItem({ post, index, isActive, near, muted, me, followed, bump, setA
             <Act onClick={() => void repost()} label={reposted ? 'Batalkan posting ulang' : 'Posting ulang'} count={fmt(reposts)}>
               <Repeat2 size={30} strokeWidth={reposted ? 3 : 2} className={reposted ? 'text-[#4ade80]' : ''} />
             </Act>
+          )}
+          {!photo && post.canRepost && me.role !== 'guest' && (
+            <Link href={`/reels/remix?v=${post.id}`} onClick={(e) => e.stopPropagation()} aria-label="Remix" className={`flex flex-col items-center gap-1 text-white ${SHADOW}`}>
+              <SquareSplitVertical size={28} />
+              <span className="text-[12px] font-semibold">Remix</span>
+            </Link>
           )}
           <Act onClick={() => onShare(post)} label="Bagikan">
             <Send size={27} />

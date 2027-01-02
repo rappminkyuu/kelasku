@@ -1,5 +1,6 @@
 'use client';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
@@ -59,6 +60,7 @@ export function WrappedStory({ data }: { data: WrappedData }) {
           <Kicker>Kelasku</Kicker>
           <h1 className="text-[64px] font-black leading-[0.95] tracking-tight">Wrapped<br />{year}</h1>
           <p className="mt-6 text-lg text-white/80">Setahun penuh cerita, foto, dan keseruan kelas. Geser untuk melihat rekapnya.</p>
+          <Link href="/wrapped/duo" className="mt-6 rounded-full bg-black/30 px-5 py-2.5 text-sm font-bold">Wrapped Duo: kamu &amp; teman</Link>
         </>
       ),
     },
@@ -242,7 +244,7 @@ export function WrappedStory({ data }: { data: WrappedData }) {
     if (!s) return;
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? i + 1 : i - 1); // geser
-    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !(e.target as HTMLElement).closest('button')) {
+    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !(e.target as HTMLElement).closest('button, a')) {
       go(e.clientX < window.innerWidth / 3 ? i - 1 : i + 1); // ketuk kiri = mundur, kanan = maju
     }
   };

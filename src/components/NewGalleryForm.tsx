@@ -33,6 +33,7 @@ export function NewGalleryForm() {
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [album, setAlbum] = useState('');
   const urls = useRef<string[]>([]);
 
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
@@ -95,8 +96,13 @@ export function NewGalleryForm() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: it.title, description: '', poster, thumb: thumbs.get(it.id), kind: 'galeri' }),
       }).catch(() => null);
-      if (res?.ok) patch(it.id, { state: 'done' });
-      else {
+      if (res?.ok) {
+        patch(it.id, { state: 'done' });
+        if (album.trim()) {
+          const { id } = await res.json();
+          await fetch(`/api/galeri/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ album }) }).catch(() => null);
+        }
+      } else {
         failed++;
         const d = await res?.json().catch(() => ({}));
         patch(it.id, { state: 'error', error: d?.error ?? 'Gagal menyimpan' });
@@ -136,6 +142,7 @@ export function NewGalleryForm() {
             <span className="font-semibold text-white/70">{total} foto dipilih</span>
             <span className="text-white/40">Judul boleh dikosongkan</span>
           </div>
+          <input value={album} onChange={(e) => setAlbum(e.target.value)} maxLength={40} disabled={busy} placeholder="Nama acara (opsional, untuk semua foto ini)" aria-label="Nama acara" className="input mb-3" />
           <ul className="grid grid-cols-2 gap-3">
             {items.map((it) => (
               <li key={it.id} className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">

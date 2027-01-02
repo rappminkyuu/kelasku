@@ -1,5 +1,5 @@
 import { Header } from '@/components/Header';
-import { SocialGraph } from '@/components/SocialGraph';
+import { GraphReplay } from '@/components/GraphReplay';
 import { requireMe } from '@/lib/auth';
 import { getSocialGraph } from '@/lib/graph';
 
@@ -11,7 +11,7 @@ export default async function PertemananPage() {
   return (
     <main>
       <Header title="Jaringan Pertemanan" back />
-      <SocialGraph data={data} meId={me.id} />
+      <GraphReplay data={data} meId={me.id} />
     </main>
   );
 }

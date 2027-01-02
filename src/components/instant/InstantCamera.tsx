@@ -70,6 +70,9 @@ export function InstantCamera() {
   const [flying, setFlying] = useState<FlyingShot[]>([]);
   const [archivePop, setArchivePop] = useState(0);
   const [error, setError] = useState('');
+  const [duet, setDuet] = useState(false);
+  const [first, setFirst] = useState<{ shot: HTMLCanvasElement; facing: 'user' | 'environment' } | null>(null);
+  const [count, setCount] = useState(0);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -89,10 +92,9 @@ export function InstantCamera() {
     return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
   }, [facing, attempt]);
 
-  const snap = useCallback(async () => {
+  const capture = useCallback(() => {
     const v = video.current;
-    if (!v || !v.videoWidth) return;
-    setError('');
+    if (!v || !v.videoWidth) return null;
     // Potong bagian tengah menjadi persegi, sama seperti yang terlihat di pratinjau.
     const ratio = INSTANT_W / INSTANT_H;
     const sw = Math.min(v.videoWidth, v.videoHeight * ratio);
@@ -103,6 +105,10 @@ export function InstantCamera() {
     const ctx = c.getContext('2d')!;
     if (facing === 'user') { ctx.translate(c.width, 0); ctx.scale(-1, 1); } // kamera depan: seperti di cermin
     ctx.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  }, [facing]);
+
+  const send = useCallback(async (c: HTMLCanvasElement) => {
     const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.86));
     if (!blob) return setError('Gagal mengambil foto');
 
@@ -139,7 +145,53 @@ export function InstantCamera() {
         }
       })
       .catch(() => setError('Gagal mengirim foto. Periksa koneksi.'));
-  }, [caption, facing]);
+  }, [caption]);
+
+  const flip = () => { setReady(false); setFacing((f) => (f === 'user' ? 'environment' : 'user')); };
+
+  function snap() {
+    const shot = capture();
+    if (!shot) return;
+    setError('');
+    if (!duet) return void send(shot);
+    // Duet: HP umumnya tidak bisa membuka dua kamera sekaligus, jadi dijepret bergantian.
+    setFirst({ shot, facing });
+    flip();
+  }
+
+  useEffect(() => {
+    if (!first || !ready) return;
+    let n = 3;
+    setCount(n);
+    const t = setInterval(() => {
+      n -= 1;
+      setCount(n);
+      if (n > 0) return;
+      clearInterval(t);
+      const second = capture();
+      if (!second) { setFirst(null); return setError('Gagal mengambil foto kedua'); }
+      // Foto kamera belakang jadi utama, kamera depan jadi kotak kecil di kiri atas.
+      const [main, inset] = first.facing === 'environment' ? [first.shot, second] : [second, first.shot];
+      const out = document.createElement('canvas');
+      out.width = out.height = main.width;
+      const ctx = out.getContext('2d')!;
+      ctx.drawImage(main, 0, 0, out.width, out.height);
+      const size = out.width * 0.32, pos = out.width * 0.08;
+      ctx.beginPath();
+      ctx.roundRect(pos, pos, size, size, size * 0.18);
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(inset, pos, pos, size, size);
+      ctx.restore();
+      ctx.lineWidth = out.width * 0.008;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+      setFirst(null);
+      void send(out);
+      flip();
+    }, 700);
+    return () => { clearInterval(t); setCount(0); };
+  }, [first, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-black">
@@ -174,13 +226,18 @@ export function InstantCamera() {
         </div>
 
         <div className="mt-8 w-full">
+          <div className="mb-3 flex justify-center">
+            <button onClick={() => { setDuet((d) => !d); setFirst(null); }} aria-pressed={duet} className={`rounded-full px-4 py-1.5 text-[13px] font-bold ${duet ? 'bg-white text-black' : 'bg-white/10'}`}>
+              {first ? `Batalkan duet${count ? ` · ${count}` : ''}` : 'Duet depan + belakang'}
+            </button>
+          </div>
           {error && <p role="alert" className="mb-3 text-center text-sm text-red-400">{error}</p>}
           <div className="flex items-center justify-center gap-10">
             <button onClick={() => setTyping((t) => !t)} aria-label="Tambah keterangan" aria-pressed={typing} className="grid h-12 w-12 place-items-center rounded-full bg-white/10"><Type size={21} /></button>
-            <button onClick={() => void snap()} disabled={!ready} aria-label="Jepret dan kirim" className="grid h-[84px] w-[84px] place-items-center rounded-full border-4 border-white/40 transition active:scale-90 disabled:opacity-40">
+            <button onClick={snap} disabled={!ready || !!first} aria-label="Jepret dan kirim" className="grid h-[84px] w-[84px] place-items-center rounded-full border-4 border-white/40 transition active:scale-90 disabled:opacity-40">
               <span className="h-[66px] w-[66px] rounded-full bg-white" />
             </button>
-            <button onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))} aria-label="Putar kamera" className="grid h-12 w-12 place-items-center rounded-full bg-white/10"><SwitchCamera size={22} /></button>
+            <button onClick={flip} disabled={!!first} aria-label="Putar kamera" className="grid h-12 w-12 place-items-center rounded-full bg-white/10"><SwitchCamera size={22} /></button>
           </div>
         </div>
       </div>

@@ -45,7 +45,7 @@ function shortestPath(edges: Edge[], from: string, to: string): string[] | null 
   return path;
 }
 
-export function SocialGraph({ data, meId }: { data: GraphData; meId: string }) {
+export function SocialGraph({ data, meId, control }: { data: GraphData; meId: string; control?: React.ReactNode }) {
   const [onlyFriends, setOnlyFriends] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -414,6 +414,7 @@ export function SocialGraph({ data, meId }: { data: GraphData; meId: string }) {
         >
           <Maximize2 size={17} />
         </button>
+        {!user && control}
         {user ? (
           <section aria-live="polite" className="pointer-events-auto rounded-2xl border border-white/15 bg-neutral-900 p-3">
             <div className="flex items-center gap-3">
